@@ -251,6 +251,7 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
   display: block; background: rgba(10, 14, 22, 0.82); color: #eef3f7; font-size: 0.85rem;
   padding: 6px 12px; border-radius: 999px; pointer-events: none; text-align: center;
 }
+.st-radar.big .st-map-hint.warn { background: var(--gold); color: var(--gold-ink); font-weight: 700; }
 .st-count {
   background: rgba(10, 14, 22, 0.82); color: var(--gold); font-weight: 700; font-size: 0.85rem;
   padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255, 214, 120, 0.45); white-space: nowrap;
@@ -305,6 +306,7 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
 .st-prompt, .st-toast, .st-radar, .st-help, .st-status, .st-joy { transition: opacity 0.6s ease; }
 .street.st-intro .st-prompt, .street.st-intro .st-toast, .street.st-intro .st-radar,
 .street.st-intro .st-help, .street.st-intro .st-status, .street.st-intro .st-joy { opacity: 0; }
+.street.st-help-seen .st-help { opacity: 0; pointer-events: none; }
 
 /* Account and cloud albums */
 .account { display: flex; flex-direction: column; gap: 8px; }
@@ -390,6 +392,21 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
   .st-prompt { bottom: calc(300px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (prefers-reduced-motion: reduce) { .st-go { animation: none; } }
+/* Phones held sideways: little height, so the photo's buttons go beside it and the circle shrinks. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .st-album { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); gap: 12px; }
+  .st-go { width: 50px; height: 50px; } .st-go svg { width: 24px; height: 24px; }
+  .st-side { width: 42px; height: 42px; }
+  .st-side.place span { font-size: 0.5rem; }
+  .st-album-mid { gap: 3px; }
+  .st-album-count { font-size: 0.7rem; padding: 1px 8px; }
+  .street.nav-album .st-strip { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
+  .street.nav-album .st-photo { flex-direction: row; gap: 12px; padding: 8px 12px calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .street.nav-album .st-photo-actions { flex-direction: column; flex-wrap: nowrap; }
+  .street.nav-album .st-photo figure { padding: 8px 8px 8px; }
+  .street.nav-album .st-photo figcaption { padding-top: 6px; font-size: 0.85rem; }
+  .street.nav-album .st-photo img, .street.nav-album .st-photo video { max-height: calc(100dvh - 140px - env(safe-area-inset-bottom, 0px)); }
+}
 
 /* Navigation modes */
 .street.nav-album .st-joy, .street.nav-album .st-radar, .street.nav-album .st-help, .street.nav-album .st-prompt { display: none !important; }
