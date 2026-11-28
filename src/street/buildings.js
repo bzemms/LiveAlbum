@@ -190,7 +190,7 @@ function toGeo(b) {
  * Adds the buildings to `scene`. `solids` are footprints ({ id, pts, h }); `venue` is the event
  * building, coloured warmer and kept free of shop fronts so its glowing door reads clearly.
  */
-export function buildCity(scene, { solids, venue, walls, night, shadows }) {
+export function buildCity(scene, { solids, venue, walls, night, shadows, ground = () => 0 }) {
   const winTex = windowTextures(night);
   const shopTex = shopTextures();
   const upper = buf(), shops = buf(), parapets = buf();
@@ -209,6 +209,12 @@ export function buildCity(scene, { solids, venue, walls, night, shadows }) {
     const shopCol = base.clone().lerp(white, 0.55);
     const hasShops = b !== venue && b.h >= 8 && rand() < 0.65;
     const g0 = hasShops ? SHOP_H : 0;
+    // On a slope the floor sits at the highest ground under the footprint and the walls reach
+    // down to the lowest, like a building cut into a hillside. b.base/b.top are absolute heights.
+    const gh = pts.map(([x, z]) => ground(x, z));
+    const floor = Math.max(...gh), low = Math.min(...gh) - 0.4;
+    b.base = floor;
+    b.top = floor + b.h;
     const startCol = Math.floor(rand() * 4), startShop = Math.floor(rand() * 4);
     const rowOff = rand() < 0.5 ? 0 : 0.5;
 
@@ -225,19 +231,21 @@ export function buildCity(scene, { solids, venue, walls, night, shadows }) {
       if (hasShops) {
         const n = Math.round(len / SHOP_W);
         const u0 = (startShop + i) / 4 + 0.001, u1 = n ? u0 + n / 4 : u0 + 0.02;
-        quad(shops, a, c, 0, SHOP_H, nx, nz, n ? u0 : 0.003, n ? u1 : 0.01, 0, 1, bottom, shopCol);
+        quad(shops, a, c, low, floor + SHOP_H, nx, nz, n ? u0 : 0.003, n ? u1 : 0.01, (low - floor) / SHOP_H, 1, bottom, shopCol);
       }
       if (b.h - g0 > 0.4) {
         const n = Math.round(len / BAY);
         const u0 = (startCol + i) / 4, u1 = n ? u0 + n / 4 : u0;
         const ua = n ? u0 : u0 + 0.005, ub = n ? u1 : u0 + 0.03; // too short for a window: plain wall
         const v1 = (b.h - g0) / (FLOOR * 2) + rowOff;
-        quad(upper, a, c, g0, b.h, nx, nz, ua, ub, rowOff, v1, hasShops ? base : bottom, base);
+        const y0 = hasShops ? floor + g0 : low;
+        const v0 = rowOff + (y0 - floor - g0) / (FLOOR * 2);
+        quad(upper, a, c, y0, b.top, nx, nz, ua, ub, v0, v1, hasShops ? base : bottom, base);
       }
       // Parapet around flat roofs of taller buildings.
       if (b.h >= 6) {
         const pc = base.clone().multiplyScalar(0.92);
-        quad(parapets, a, c, b.h, b.h + 0.55, nx, nz, 0, 0, 0, 0, pc, pc);
+        quad(parapets, a, c, b.top, b.top + 0.55, nx, nz, 0, 0, 0, 0, pc, pc);
       }
     }
 
@@ -245,7 +253,7 @@ export function buildCity(scene, { solids, venue, walls, night, shadows }) {
     try {
       const geo = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))));
       geo.rotateX(-Math.PI / 2);
-      geo.translate(0, b.h + 0.01, 0);
+      geo.translate(0, b.top + 0.01, 0);
       geo.deleteAttribute('uv');
       const n = geo.attributes.position.count;
       const roof = base.clone().multiplyScalar(0.78);
@@ -263,7 +271,7 @@ export function buildCity(scene, { solids, venue, walls, night, shadows }) {
       for (let k = 0; k < 3; k++) {
         const x = cx + (rand() - 0.5) * r * 2, z = cz + (rand() - 0.5) * r * 2;
         if (!pointIn(x, z, pts)) continue;
-        (k === 0 && rand() < 0.7 ? solarSpots : acSpots).push([x, b.h, z, rand() * Math.PI * 2]);
+        (k === 0 && rand() < 0.7 ? solarSpots : acSpots).push([x, b.top, z, rand() * Math.PI * 2]);
       }
     }
   }

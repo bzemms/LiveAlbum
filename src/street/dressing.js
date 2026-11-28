@@ -57,10 +57,22 @@ const pavingTex = () => canvasTex(256, (g, n) => {
   for (let i = 0; i <= 4; i++) { g.fillRect(i * s - 1.5, 0, 3, n); g.fillRect(0, i * s - 1.5, n, 3); }
 }, 2);
 
-// A flat strip along a polyline (with round joints), UVs in world metres so textures tile evenly.
+// Ground height at (x, z); set by dressStreet for the place being built.
+let groundAt = () => 0;
+// Lift every vertex of a ground-hugging geometry onto the terrain.
+function drape(g) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + groundAt(p.getX(i), p.getZ(i)));
+  p.needsUpdate = true;
+  g.computeVertexNormals();
+}
+
+// A strip along a polyline (with round joints) lying on the ground, UVs in world metres so
+// textures tile evenly. Long segments are cut into short pieces so they can follow slopes.
 function ribbon(list, pts, width, y, metres = 0) {
   const finish = (g, x, z) => {
     g.translate(x, y, z);
+    drape(g);
     if (metres) {
       const p = g.attributes.position, uv = new Float32Array(p.count * 2);
       for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / metres; uv[i * 2 + 1] = p.getZ(i) / metres; }
@@ -72,7 +84,7 @@ function ribbon(list, pts, width, y, metres = 0) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
     const len = Math.hypot(bx - ax, bz - az);
     if (len < 0.1) continue;
-    const seg = new THREE.PlaneGeometry(len, width);
+    const seg = new THREE.PlaneGeometry(len, width, Math.max(1, Math.ceil(len / 3)), 1);
     seg.rotateX(-Math.PI / 2);
     seg.rotateY(-Math.atan2(bz - az, bx - ax));
     finish(seg, (ax + bx) / 2, (az + bz) / 2);
@@ -90,6 +102,7 @@ function patch(list, x, z, dx, dz, along, across, y) {
   g.rotateX(-Math.PI / 2);
   g.rotateY(-Math.atan2(dz, dx));
   g.translate(x, y, z);
+  drape(g);
   g.deleteAttribute('uv');
   list.push(g.index ? g.toNonIndexed() : g);
 }
@@ -134,7 +147,8 @@ const CAR_L = 4.3, CAR_W = 1.9;
  * avoid: [{ x, z, r }] places to keep clear (the venue door, photos, the starting spot).
  * blocked(x, z, r): true where a building is.
  */
-export function dressStreet(scene, { roads, R, T, night, shadows, avoid, blocked, trees }) {
+export function dressStreet(scene, { roads, R, T, night, shadows, avoid, blocked, trees, ground = () => 0 }) {
+  groundAt = ground;
   const rand = rng(1234);
   const inside = (x, z) => Math.hypot(x, z) < R + 30;
   const carRoads = roads.filter((r) => !r.foot && r.pts.some(([x, z]) => inside(x, z)));
@@ -288,7 +302,10 @@ export function dressStreet(scene, { roads, R, T, night, shadows, avoid, blocked
     const col = new THREE.Color();
     return {
       set(i, { x, z, rot, color }) {
-        dummy.position.set(x, 0, z); dummy.rotation.set(0, rot, 0); dummy.updateMatrix();
+        // Stand on the slope: lift to the ground and tilt nose up or down with the street.
+        const fx = Math.sin(rot) * 1.9, fz = Math.cos(rot) * 1.9;
+        const hf = ground(x + fx, z + fz), hb = ground(x - fx, z - fz);
+        dummy.position.set(x, (hf + hb) / 2, z); dummy.rotation.set(-Math.atan2(hf - hb, 3.8), rot, 0, 'YXZ'); dummy.updateMatrix();
         meshes.forEach((m) => m.setMatrixAt(i, dummy.matrix));
         if (color != null) meshes[0].setColorAt(i, col.set(color));
       },
@@ -402,7 +419,7 @@ export function dressStreet(scene, { roads, R, T, night, shadows, avoid, blocked
   for (const [geo, list] of [[benchGeo, benches], [binGeo, bins]]) {
     if (!list.length) continue;
     const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }), list.length);
-    list.forEach((b, i) => { dummy.position.set(b.x, 0, b.z); dummy.rotation.set(0, b.rot, 0); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); });
+    list.forEach((b, i) => { dummy.position.set(b.x, ground(b.x, b.z), b.z); dummy.rotation.set(0, b.rot, 0); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); });
     m.castShadow = shadows;
     scene.add(m);
   }

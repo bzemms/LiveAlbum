@@ -13,6 +13,7 @@ import { dressStreet } from './dressing.js';
 import { makeCharacter, dressCharacter, animateCharacter, loadAvatar, saveAvatar, mountAvatarPanel } from './character.js';
 import { TYPES, scoreMap, scorePhotos, decide } from './placetype.js';
 import { generated } from './osm.js';
+import { loadTerrain } from './terrain.js';
 
 // How each kind of place opens. `door`: the label of a door into an interior (none: an open place).
 // `fill`: what to build when the map has no buildings ('city': a generated block, 'open': nothing).
@@ -38,6 +39,40 @@ const NIGHT = {
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const dateFmt = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'long', year: 'numeric' });
+
+// ---------- Terrain helpers ----------
+// Run `fn`, and mark whatever it adds to `scene` as already sitting on the terrain.
+function markDraped(scene, fn) {
+  const before = new Set(scene.children);
+  const r = fn();
+  for (const c of scene.children) if (!before.has(c)) c.userData.draped = true;
+  return r;
+}
+// A flat ground shape (parks, water) cut into small triangles within `half` metres of the
+// centre and lifted onto the terrain, so it lies on slopes instead of cutting through them.
+function drapeFlat(geo, H, half, maxLen = 6) {
+  const src = (geo.index ? geo.toNonIndexed() : geo).attributes.position;
+  const out = [];
+  const stack = [];
+  for (let i = 0; i < src.count; i += 3) stack.push([0, 1, 2].map((k) => [src.getX(i + k), src.getY(i + k), src.getZ(i + k)]));
+  const outside = (t) => t.every((p) => p[0] < -half) || t.every((p) => p[0] > half) || t.every((p) => p[2] < -half) || t.every((p) => p[2] > half);
+  while (stack.length && out.length < 600000) {
+    const t = stack.pop();
+    if (outside(t)) continue;
+    const d = [0, 1, 2].map((k) => Math.hypot(t[k][0] - t[(k + 1) % 3][0], t[k][2] - t[(k + 1) % 3][2]));
+    const k = d.indexOf(Math.max(...d));
+    if (d[k] > maxLen) {
+      const a = t[k], b = t[(k + 1) % 3], c = t[(k + 2) % 3];
+      const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+      stack.push([a, m, c], [m, b, c]);
+    } else for (const p of t) out.push(p[0], p[1] + H(p[0], p[2]), p[2]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  g.computeVertexNormals();
+  geo.dispose();
+  return g;
+}
 
 // ---------- 2D geometry helpers (x, z in metres) ----------
 function inPoly(x, z, pts) {
@@ -190,7 +225,7 @@ function makeStandee(fig) {
 }
 
 // ---------- Main ----------
-export const prefetchArea = (lat, lng) => loadArea(lat, lng).catch(() => {});
+export const prefetchArea = (lat, lng) => { loadTerrain(lat, lng); return loadArea(lat, lng).catch(() => {}); };
 
 export async function enterStreet({ root, photos, place, lat, lng, onExit, onProgress, type: wantType = null, onTypeChange = null, neighbors = {}, onPlace = null, startAt = null }) {
   // Report a loading step, then give the browser a moment to paint it before heavy work.
@@ -251,6 +286,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   street.add(sun, sun.target);
 
   await progress('מורידים את מפת השכונה', 0.15);
+  const terrainP = loadTerrain(lat, lng); // elevation, downloaded alongside the map
   let area = await loadArea(lat, lng);
   // The kind of place: the visitor's choice, else a guess from the map and the photos.
   let type = TYPES[wantType] ? wantType : null;
@@ -269,11 +305,21 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   $('.st-type').textContent = `${TYPES[type].icon} ${TYPES[type].label}${autoType ? ' (זוהה)' : ''} ▾`;
   // Open places: grass or sand underfoot, and the sky a little brighter.
   if (CFG.ground) T = { ...T, ground: CFG.ground[night ? 1 : 0] };
+  // Terrain: the real lie of the land (relative to the photo spot), so streets climb and dip.
+  const terrain = await terrainP;
+  const H = terrain.at;
   await progress('בונים את הבניינים', 0.5);
   const R = 260;
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(R + 120, 64), new THREE.MeshLambertMaterial({ color: T.ground }));
-  ground.rotation.x = -Math.PI / 2;
+  const groundGeo = new THREE.PlaneGeometry((R + 120) * 2, (R + 120) * 2, 190, 190);
+  groundGeo.rotateX(-Math.PI / 2);
+  {
+    const p = groundGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, H(p.getX(i), p.getZ(i)));
+    groundGeo.computeVertexNormals();
+  }
+  const ground = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ color: T.ground }));
   ground.receiveShadow = true;
+  ground.userData.draped = true;
   street.add(ground);
 
   // Beaches: if the map has no water near the spot, put the sea on the side away from the streets.
@@ -291,12 +337,14 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     seaGeo.rotateY(-Math.atan2(seaDir.y, seaDir.x));
     const sea = new THREE.Mesh(seaGeo, new THREE.MeshLambertMaterial({ color: night ? 0x1d3a63 : 0x2f8fc9 }));
     sea.position.set(seaDir.x * (seaEdge + 700), 0.04, seaDir.y * (seaEdge + 700));
+    sea.userData.draped = true;
     street.add(sea);
     const foamGeo = new THREE.PlaneGeometry(1.6, 1400);
     foamGeo.rotateX(-Math.PI / 2);
     foamGeo.rotateY(-Math.atan2(seaDir.y, seaDir.x));
     const foam = new THREE.Mesh(foamGeo, new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.8 }));
     foam.position.set(seaDir.x * seaEdge, 0.06, seaDir.y * seaEdge);
+    foam.userData.draped = true;
     street.add(foam);
   }
   const inSea = (x, z) => !!seaDir && x * seaDir.x + z * seaDir.y > seaEdge - 0.6;
@@ -310,12 +358,13 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
         g.rotateX(-Math.PI / 2);
         g.translate(0, y, 0);
         g.deleteAttribute('uv');
-        geos.push(g);
+        geos.push(drapeFlat(g, H, R + 120));
       } catch { /* skip a broken ring */ }
     }
     if (geos.length) {
-      const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ color }));
+      const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ color, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
       m.receiveShadow = true;
+      m.userData.draped = true;
       street.add(m);
       geos.forEach((g) => g.dispose());
     }
@@ -387,7 +436,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   // Height of the tallest roof at (x, z) within r metres (0 on open ground).
   const roofAt = (x, z, r = 2) => {
     let h = 0;
-    nearbyHit(x, z, r, (b) => { if ((inPoly(x, z, b.pts) || closestOnPoly(x, z, b.pts).d < r) && b.h > h) h = b.h; return false; });
+    nearbyHit(x, z, r, (b) => { if ((inPoly(x, z, b.pts) || closestOnPoly(x, z, b.pts).d < r) && (b.top ?? b.h) > h) h = b.top ?? b.h; return false; });
     return h;
   };
   const solidNear = (x, z, r) => inSea(x, z) || nearbyHit(x, z, r, (b) => inPoly(x, z, b.pts) || (r > 0 && closestOnPoly(x, z, b.pts).d < r));
@@ -395,7 +444,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   // A named place inside the venue (from the map's points of interest) names the venue.
   if (venue && !venue.name) venue.name = (area.pois || []).find((p) => p.name && inPoly(p.x, p.z, venue.pts))?.name || null;
 
-  buildCity(street, { solids, venue, walls: T.walls, night, shadows: renderer.shadowMap.enabled });
+  markDraped(street, () => buildCity(street, { solids, venue, walls: T.walls, night, shadows: renderer.shadowMap.enabled, ground: H }));
   await progress('סוללים מדרכות ומחנים מכוניות', 0.7);
 
   // Door on the venue wall facing the street, and the outward direction from it.
@@ -650,8 +699,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   instanced(new THREE.SphereGeometry(0.28, 10, 8), night ? new THREE.MeshBasicMaterial({ color: 0xffe2a8 }) : new THREE.MeshLambertMaterial({ color: 0xf4f1e6, emissive: 0x333028 }), lampSpots, 5.1);
 
   // Sidewalks, asphalt, markings, parked and passing cars, benches.
-  const dressing = dressStreet(street, {
-    roads: area.roads, R, T, night, shadows: renderer.shadowMap.enabled, trees: [...treeSpots, ...lampSpots],
+  const dressing = markDraped(street, () => dressStreet(street, {
+    roads: area.roads, R, T, night, shadows: renderer.shadowMap.enabled, trees: [...treeSpots, ...lampSpots], ground: H,
     blocked: (x, z, r) => solidNear(x, z, r),
     avoid: [
       { x: door.x, z: door.z, r: 10 },
@@ -659,7 +708,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
       { x: focus[0], z: focus[1], r: 7 },
       ...memories.map((m) => ({ x: m.x, z: m.z, r: 3 })),
     ],
-  });
+  }));
 
   // Collision: building footprints (2D) with a small body radius.
   const BODY = 0.35;
@@ -819,6 +868,23 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   const hallBlocked = (x, z) => Math.abs(x) > HW - BODY - 0.1 || Math.abs(z) > HD - BODY - 0.1 || obstacles.some(([ox, oz, r]) => Math.hypot(x - ox, z - oz) < r);
 
   // ----- Player -----
+  // Everything else built so far stands at height 0: lift each piece onto the ground where it stands.
+  {
+    const mtx = new THREE.Matrix4();
+    for (const o of street.children) {
+      if (o.userData.draped || o.isHemisphereLight || o.isDirectionalLight || o === sun.target) continue;
+      if (o.isInstancedMesh) {
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, mtx);
+          mtx.elements[13] += H(mtx.elements[12], mtx.elements[14]);
+          o.setMatrixAt(i, mtx);
+        }
+        o.instanceMatrix.needsUpdate = true;
+        o.computeBoundingSphere();
+      } else o.position.y += H(o.position.x, o.position.z);
+    }
+  }
+
   let avatar = loadAvatar();
   const player = makeCharacter(avatar);
   let mode = 'street';
@@ -839,6 +905,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     return door.clone().add(new THREE.Vector3(out.x * 6, 0, out.y * 6));
   };
   player.position.copy(spawnStreet());
+  player.position.y = H(player.position.x, player.position.z);
   // The camera sits at player + dir(yaw) and looks back at the player: put it on the far side
   // of the visitor from the door, so the first view is the venue.
   let yaw = Math.atan2(player.position.x - door.x, player.position.z - door.z);
@@ -856,7 +923,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   chevrons.count = 0;
   chevrons.frustumCulled = false;
   street.add(chevrons);
-  const drawMap = makeMinimap($('.st-map'), { radius: R, buildings: solids, roads: area.roads, night });
+  const drawMap = makeMinimap($('.st-map'), { radius: R, buildings: solids, roads: area.roads, night, ground: H, relief: terrain.relief });
   let route = null, routeAt = -1, routeFrom = new THREE.Vector3(1e9, 0, 0);
   // Tap the radar to open it large; tap a place on the large map to jump there.
   let mapBig = false;
@@ -874,7 +941,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     }
     if (!spot) { showToast('אי אפשר להגיע לשם'); return; }
     fadeSwap(() => {
-      player.position.set(spot[0], 0, spot[1]);
+      player.position.set(spot[0], H(spot[0], spot[1]), spot[1]);
       vel.set(0, 0);
       routeAt = -1e9;
     });
@@ -932,6 +999,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     scene = street;
     street.add(player);
     player.position.copy(door).add(new THREE.Vector3(out.x * 4, 0, out.y * 4));
+    player.position.y = H(player.position.x, player.position.z);
     player.rotation.y = facing;
     yaw = facing + Math.PI;
   };
@@ -972,7 +1040,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
       figs.forEach((fig, i) => {
         if (spotsS[i]) {
           const st = makeStandee(fig);
-          st.position.set(spotsS[i][0], 0, spotsS[i][1]);
+          st.position.set(spotsS[i][0], H(spotsS[i][0], spotsS[i][1]), spotsS[i][1]);
           street.add(st);
           standees.push(st);
         }
@@ -1419,6 +1487,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   const orbit = new THREE.Vector3();
   const INTRO_S = 3.2;
   let intro = 0;
+  const doorH = H(door.x, door.z), doorLift = new THREE.Vector3(door.x, doorH, door.z);
   const introAng0 = Math.atan2(out.x, out.y);
   let introSpeed = 1;
   const skipIntro = () => { if (intro > 0 && intro < 1) introSpeed = 3.5; }; // speed up, don't cut
@@ -1442,7 +1511,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   function followPos() {
     head.copy(player.position).y += 1.6;
     const camBad = (p) => mode === 'photo' ? p.y < 0.3 || p.z < dio.depth + 0.4 : mode === 'street'
-      ? nearbyHit(p.x, p.z, 0.3, (b) => p.y < b.h + 0.6 && (inPoly(p.x, p.z, b.pts) || closestOnPoly(p.x, p.z, b.pts).d < 0.3))
+      ? p.y < H(p.x, p.z) + 0.5 || nearbyHit(p.x, p.z, 0.3, (b) => p.y < (b.top ?? b.h) + 0.6 && (inPoly(p.x, p.z, b.pts) || closestOnPoly(p.x, p.z, b.pts).d < 0.3))
       : Math.abs(p.x) > HW - 0.3 || Math.abs(p.z) > HD - 0.3 || p.y > HH - 0.3;
     const clearPath = (d) => { for (let t = 0.35; t <= 1.001; t += 0.13) { tmp.copy(head).addScaledVector(dir, d * t); if (camBad(tmp)) return false; } return true; };
     // In narrow streets, rise above the roofs before pulling in close (as street games do).
@@ -1531,6 +1600,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
         player.rotation.y += d * (1 - Math.exp(-dt * 10));
       }
     } else vel.set(0, 0);
+    // Walk on the terrain in the street (the hall and the photo rooms have flat floors).
+    if (mode === 'street') player.position.y = H(player.position.x, player.position.z);
     animateCharacter(player, speed, dt);
     if (mode === 'street') dressing.update(dt, player.position);
     // Play the three nearest video frames in view range; pause the rest to spare the device.
@@ -1579,7 +1650,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
           const len = Math.hypot(bx - ax, bz - az);
           const ang = Math.atan2(bx - ax, bz - az);
           for (; carry < len && n < MAXCHEV; carry += 2.2) {
-            dummy.position.set(ax + ((bx - ax) * carry) / len, 0.06, az + ((bz - az) * carry) / len);
+            const cx = ax + ((bx - ax) * carry) / len, cz = az + ((bz - az) * carry) / len;
+            dummy.position.set(cx, H(cx, cz) + 0.12, cz);
             dummy.rotation.set(0, ang + Math.PI, 0);
             dummy.scale.setScalar(1);
             dummy.updateMatrix();
@@ -1620,11 +1692,11 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     const headNow = tmp2.copy(player.position); headNow.y += 1.6;
     if (posing) {
       // Face the character, framed beside the panel (to its left on wide screens, above it on phones).
-      const H = player.userData.height, ax = Math.sin(poseAng), az = Math.cos(poseAng);
+      const H = player.userData.height, ax = Math.sin(poseAng), az = Math.cos(poseAng), py = player.position.y;
       const wide = root.clientWidth > 760, side = wide ? H * 0.45 : 0;
       const back = wide ? 2.3 : 3.4;
-      camPos.set(player.position.x + ax * H * back, H * 0.62, player.position.z + az * H * back);
-      headNow.set(player.position.x + az * side, wide ? H * 0.5 : -H * 0.3, player.position.z - ax * side);
+      camPos.set(player.position.x + ax * H * back, py + H * 0.62, player.position.z + az * H * back);
+      headNow.set(player.position.x + az * side, py + (wide ? H * 0.5 : -H * 0.3), player.position.z - ax * side);
     }
     if (intro < 1) {
       // Opening shot: circle down from above the venue to behind the visitor.
@@ -1632,10 +1704,10 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
       const e = intro < 0.5 ? 4 * intro ** 3 : 1 - Math.pow(-2 * intro + 2, 3) / 2;
       const ang = introAng0 + (1 - e) * Math.PI * 0.9;
       const r = 34 * (1 - e) + 8 * e, h = 42 * (1 - e) + 4 * e;
-      orbit.set(door.x + Math.sin(ang) * r, h, door.z + Math.cos(ang) * r);
+      orbit.set(door.x + Math.sin(ang) * r, h + doorH, door.z + Math.cos(ang) * r);
       orbit.y = Math.max(orbit.y, roofAt(orbit.x, orbit.z, 3) + 3); // never fly through a building
       camera.position.lerpVectors(orbit, camPos, e * e);
-      lookAt.lerpVectors(door, headNow, e);
+      lookAt.lerpVectors(doorLift, headNow, e);
       $('.st-title').style.opacity = String(Math.max(0, Math.min(1, (0.85 - intro) * 4)));
       if (intro >= 1) {
         $('.st-title').hidden = true;
@@ -1651,7 +1723,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     camera.lookAt(lookAt);
 
     if (mode === 'street' && renderer.shadowMap.enabled) {
-      sun.position.set(player.position.x - 60, 120, player.position.z + 40);
+      sun.position.set(player.position.x - 60, player.position.y + 120, player.position.z + 40);
       sun.target.position.copy(player.position);
     }
     perf.logic = perf.logic * 0.95 + (performance.now() - t0) * 0.05;
@@ -1689,8 +1761,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     if (!quiet) onExit?.();
   }
 
-  camera.position.set(door.x + Math.sin(introAng0 + Math.PI * 0.9) * 34, 42, door.z + Math.cos(introAng0 + Math.PI * 0.9) * 34);
-  lookAt.copy(door);
+  camera.position.set(door.x + Math.sin(introAng0 + Math.PI * 0.9) * 34, 42 + doorH, door.z + Math.cos(introAng0 + Math.PI * 0.9) * 34);
+  lookAt.copy(doorLift);
   $('.st-title b').textContent = venue?.name || place || '';
   $('.st-title span').textContent = photos[0]?.date ? dateFmt.format(photos[0].date) : '';
   intro = 0.0001;
@@ -1703,5 +1775,5 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   renderer.render(street, camera);
   await progress('', 1);
   requestAnimationFrame(step);
-  return { stop, type, debug: { get logicMs() { return perf.logic; }, get pixelRatio() { return renderer.getPixelRatio(); }, player, camera, solids, dressing, venue, memories, standees, videoFrames, get mode() { return mode; }, markerPos, door, out } };
+  return { stop, type, debug: { get logicMs() { return perf.logic; }, get pixelRatio() { return renderer.getPixelRatio(); }, player, camera, solids, dressing, terrain, venue, memories, standees, videoFrames, get mode() { return mode; }, markerPos, door, out } };
 }
