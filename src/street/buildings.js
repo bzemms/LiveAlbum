@@ -3,7 +3,7 @@
 // Every texture is drawn on a canvas, so nothing extra is downloaded.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { KINDS } from './labels.js';
+import { KINDS, styleOf, domeOf } from './labels.js';
 
 const BAY = 3; // metres per window column
 const FLOOR = 3.1; // metres per storey
@@ -101,6 +101,96 @@ function windowTextures(night) {
   return { map: tex(c), emissiveMap: tex(e) };
 }
 
+// School: 4 columns x 2 storeys of long classroom windows running the width of the wall, with a
+// coloured band under each row and a light floor slab. Few windows lit at night.
+function schoolTextures(night) {
+  const [c, g] = canvas(512, 256);
+  const [e, ge] = canvas(512, 256);
+  const rand = rng(23);
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 2000; i++) {
+    g.fillStyle = `rgba(0,0,0,${0.02 + rand() * 0.03})`;
+    g.fillRect(rand() * 512, rand() * 256, 2, 2);
+  }
+  ge.fillStyle = '#000';
+  ge.fillRect(0, 0, 512, 256);
+  for (let row = 0; row < 2; row++) {
+    const y0 = row * 128;
+    g.fillStyle = 'rgba(0,0,0,0.10)';
+    g.fillRect(0, y0 + 122, 512, 6);
+    // Coloured band under the windows.
+    g.fillStyle = '#d9774a';
+    g.fillRect(0, y0 + 96, 512, 14);
+    // One long window band, frame then glass, with mullions every 64 px.
+    g.fillStyle = '#e3e3df';
+    g.fillRect(0, y0 + 30, 512, 62);
+    const grd = g.createLinearGradient(0, y0 + 34, 0, y0 + 88);
+    grd.addColorStop(0, night ? '#1d2636' : '#a8c0d2');
+    grd.addColorStop(1, night ? '#161d2a' : '#56697c');
+    g.fillStyle = grd;
+    g.fillRect(0, y0 + 35, 512, 52);
+    g.fillStyle = '#e3e3df';
+    for (let x = 0; x < 512; x += 64) g.fillRect(x - 3, y0 + 30, 6, 62);
+    for (let x = 0; x < 512; x += 64) {
+      if (rand() < 0.25) { ge.fillStyle = '#e8f0ff'; ge.fillRect(x + 3, y0 + 35, 58, 52); }
+    }
+  }
+  return { map: tex(c), emissiveMap: tex(e) };
+}
+
+// House of worship: stone courses and 4 tall arched windows of coloured glass over one 6.2 m band.
+function worshipTextures() {
+  const [c, g] = canvas(512, 256);
+  const [e, ge] = canvas(512, 256);
+  const rand = rng(31);
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 512, 256);
+  // Dressed stone: courses 16 px high, joints staggered, each block a slightly different shade.
+  for (let y = 0; y < 256; y += 16) {
+    const off = (y / 16) % 2 ? 24 : 0;
+    for (let x = -off; x < 512; x += 48) {
+      g.fillStyle = `rgba(0,0,0,${0.02 + rand() * 0.06})`;
+      g.fillRect(x, y, 48, 16);
+      g.fillStyle = 'rgba(0,0,0,0.13)';
+      g.fillRect(x, y, 2, 16);
+    }
+    g.fillStyle = 'rgba(0,0,0,0.13)';
+    g.fillRect(0, y, 512, 2);
+  }
+  ge.fillStyle = '#000';
+  ge.fillRect(0, 0, 512, 256);
+  const arch = (ctx, x, top, w, bottom) => {
+    ctx.beginPath();
+    ctx.moveTo(x, bottom); ctx.lineTo(x, top + w / 2);
+    ctx.arc(x + w / 2, top + w / 2, w / 2, Math.PI, 0);
+    ctx.lineTo(x + w, bottom); ctx.closePath();
+  };
+  for (let col = 0; col < 4; col++) {
+    const x = col * 128 + 40, w = 48, top = 42, bottom = 226;
+    g.fillStyle = '#f4ecd8'; // light stone surround
+    arch(g, x - 7, top - 7, w + 14, bottom + 6); g.fill();
+    g.fillStyle = '#2b3550';
+    arch(g, x, top, w, bottom); g.fill();
+    // Coloured panes in a lead grid.
+    g.save(); arch(g, x, top, w, bottom); g.clip();
+    const panes = ['#3f6fb5', '#d9a441', '#7aa6d6', '#b8463e', '#4f8f6a', '#e3c46a'];
+    for (let py = top; py < bottom; py += 14) {
+      for (let px = x; px < x + w; px += 12) {
+        g.fillStyle = panes[Math.floor(rand() * panes.length)];
+        g.globalAlpha = 0.75;
+        g.fillRect(px + 1, py + 1, 10, 12);
+      }
+    }
+    g.restore();
+    g.fillStyle = '#d8cdb4';
+    g.fillRect(x - 10, bottom + 4, w + 20, 6); // sill
+    ge.fillStyle = '#ffcf7a';
+    arch(ge, x, top, w, bottom); ge.fill();
+  }
+  return { map: tex(c), emissiveMap: tex(e) };
+}
+
 // 4 shop fronts side by side: an awning or sign band, a large window and a door.
 function shopTextures() {
   const [c, g] = canvas(512, 128);
@@ -194,7 +284,10 @@ function toGeo(b) {
 export function buildCity(scene, { solids, venue, walls, night, shadows, ground = () => 0 }) {
   const winTex = windowTextures(night);
   const shopTex = shopTextures();
+  // Drawn only when such a building is there.
+  const facades = { school: () => schoolTextures(night), worship: worshipTextures };
   const upper = buf(), shops = buf(), parapets = buf();
+  const civic = { school: buf(), worship: buf() };
   const roofGeos = [];
   const acSpots = [], solarSpots = [];
   const col = new THREE.Color(), white = new THREE.Color(1, 1, 1);
@@ -204,7 +297,10 @@ export function buildCity(scene, { solids, venue, walls, night, shadows, ground 
     if (pts.length < 3) continue;
     const rand = rng(b.id * 7 + 3);
     const ccw = signedArea(pts) > 0;
-    col.set(b === venue ? (night ? '#b49a6e' : '#f2d9a6') : walls[(b.id >>> 0) % walls.length]);
+    // A school or a house of worship has its own colours and facade (not the venue: it keeps its look).
+    const style = b !== venue ? styleOf(b.kind) : null;
+    const palette = style?.walls || walls;
+    col.set(b === venue ? (night ? '#b49a6e' : '#f2d9a6') : palette[(b.id >>> 0) % palette.length]);
     const base = col.clone();
     const bottom = base.clone().multiplyScalar(0.8); // a touch of ground occlusion
     const shopCol = base.clone().lerp(white, 0.55);
@@ -226,7 +322,12 @@ export function buildCity(scene, { solids, venue, walls, night, shadows, ground 
     b.base = floor;
     b.top = floor + b.h;
     const startCol = Math.floor(rand() * 4), startShop = Math.floor(rand() * 4);
-    const rowOff = rand() < 0.5 ? 0 : 0.5;
+    // (Arched windows start at the ground: no half-storey shift for them.)
+    const rowOff = rand() < 0.5 || style?.facade === 'worship' ? 0 : 0.5;
+    const wallBuf = style ? civic[style.facade] : upper;
+    // Height of one texture band: two storeys, except that arched windows stretch to fill the wall
+    // (one row of arches up to about 11 m, then as many whole rows as fit), so none is cut off at the top.
+    const band = style?.facade === 'worship' ? b.h / Math.max(1, Math.round(b.h / 7.5)) : FLOOR * 2;
 
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i], c = pts[(i + 1) % pts.length];
@@ -247,10 +348,10 @@ export function buildCity(scene, { solids, venue, walls, night, shadows, ground 
         const n = Math.round(len / BAY);
         const u0 = (startCol + i) / 4, u1 = n ? u0 + n / 4 : u0;
         const ua = n ? u0 : u0 + 0.005, ub = n ? u1 : u0 + 0.03; // too short for a window: plain wall
-        const v1 = (b.h - g0) / (FLOOR * 2) + rowOff;
+        const v1 = (b.h - g0) / band + rowOff;
         const y0 = hasShops ? floor + g0 : low;
-        const v0 = rowOff + (y0 - floor - g0) / (FLOOR * 2);
-        quad(upper, a, c, y0, b.top, nx, nz, ua, ub, v0, v1, hasShops ? base : bottom, base);
+        const v0 = rowOff + (y0 - floor - g0) / band;
+        quad(wallBuf, a, c, y0, b.top, nx, nz, ua, ub, v0, v1, hasShops ? base : bottom, base);
       }
       // Parapet around flat roofs of taller buildings.
       if (b.h >= 6) {
@@ -275,7 +376,7 @@ export function buildCity(scene, { solids, venue, walls, night, shadows, ground 
 
     // Rooftop clutter on flat roofs.
     const A = Math.abs(signedArea(pts));
-    if (b.h >= 6 && A > 50) {
+    if (b.h >= 6 && A > 50 && !(style?.dome && domeOf(pts))) {
       const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
       const r = Math.sqrt(A) * 0.22;
       for (let k = 0; k < 3; k++) {
@@ -294,6 +395,11 @@ export function buildCity(scene, { solids, venue, walls, night, shadows, ground 
   };
   const em = night ? { emissive: 0xffffff, emissiveIntensity: 1 } : {};
   if (upper.p.length) add(toGeo(upper), new THREE.MeshLambertMaterial({ vertexColors: true, map: winTex.map, ...(night ? { emissiveMap: winTex.emissiveMap, ...em } : {}) }));
+  for (const [k, g] of Object.entries(civic)) {
+    if (!g.p.length) continue;
+    const t = facades[k]();
+    add(toGeo(g), new THREE.MeshLambertMaterial({ vertexColors: true, map: t.map, ...(night ? { emissiveMap: t.emissiveMap, ...em } : {}) }));
+  }
   if (shops.p.length) add(toGeo(shops), new THREE.MeshLambertMaterial({ vertexColors: true, map: shopTex.map, ...(night ? { emissiveMap: shopTex.emissiveMap, ...em } : {}) }));
   const flat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   if (parapets.p.length) {

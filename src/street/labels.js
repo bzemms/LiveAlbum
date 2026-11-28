@@ -259,7 +259,7 @@ export function annotateBuildings(buildings, { numbers = [], pois = [], streets 
 export function streetSignSpots(streets, { radius = 170, every = 70, gap = 45, blocked = () => false, max = 40, roads = [] } = {}) {
   const spots = [];
   // Not on another road's carriageway (a spot near a junction can land on the side street).
-  const onRoad = (x, z) => roads.some((r) => !r.foot && distTo(x, z, r.pts, false) < r.width / 2 + 0.6);
+  const onCarRoad = (x, z) => onRoad(x, z, roads);
   for (const s of streets) {
     if (!s.name || s.pts.length < 2) continue;
     const off = (s.width || 6) / 2 + 1.4;
@@ -274,7 +274,7 @@ export function streetSignSpots(streets, { radius = 170, every = 70, gap = 45, b
         next += every;
         side = -side;
         const x = ax + ux * t - uz * off * side, z = az + uz * t + ux * off * side;
-        if (Math.hypot(x, z) > radius || blocked(x, z) || onRoad(x, z)) continue;
+        if (Math.hypot(x, z) > radius || blocked(x, z) || onCarRoad(x, z)) continue;
         if (spots.some((p) => p.name === s.name && Math.hypot(p.x - x, p.z - z) < gap)) continue;
         spots.push({ x, z, angle: Math.atan2(uz, ux), name: s.name, d: Math.hypot(x, z) });
       }
@@ -283,4 +283,58 @@ export function streetSignSpots(streets, { radius = 170, every = 70, gap = 45, b
   }
   // Nearest the visitor first, then cap the count.
   return spots.sort((a, b) => a.d - b.d).slice(0, max).map(({ d, ...p }) => p);
+}
+
+// How a building of each kind looks: `facade` picks the wall texture ('school' has long classroom
+// windows with a coloured band, 'worship' has stone walls with tall arched windows), `walls` are
+// its wall colours, `emblem` stands on top of the street wall, `dome` sits on the roof and
+// `canopy` shelters the entrance. Kinds not listed look like any other building.
+const SCHOOL_WALLS = ['#f1d6a4', '#ecc3a8', '#dfe4c3', '#f3e3bd'];
+const STYLES = {
+  school: { facade: 'school', walls: SCHOOL_WALLS, canopy: true },
+  college: { facade: 'school', walls: SCHOOL_WALLS, canopy: true },
+  university: { facade: 'school', walls: SCHOOL_WALLS, canopy: true },
+  kindergarten: { facade: 'school', walls: ['#f6d06b', '#a9d8e8', '#f4b3a6', '#bfe0a0'] },
+  synagogue: { facade: 'worship', walls: ['#eadbb8', '#e4d2aa'], emblem: 'star' },
+  church: { facade: 'worship', walls: ['#e3d6c0', '#d9c9ad'], emblem: 'cross' },
+  mosque: { facade: 'worship', walls: ['#efe7d4', '#e8dcc2'], dome: true },
+  worship: { facade: 'worship', walls: ['#e6d8bd'] },
+};
+/** The look of a building of `kind` (see STYLES), or null for an ordinary building. */
+export function styleOf(kind) {
+  return STYLES[kind] || null;
+}
+
+/**
+ * A dome for a footprint: centred on the vertex average when that lies inside, with a radius from
+ * the roof's area but never past the nearest wall (keeping 0.5 m of roof round it). Null when the
+ * roof has no room for a dome at least 1.5 m across the radius.
+ */
+export function domeOf(pts) {
+  if (pts.length < 3) return null;
+  const x = pts.reduce((s, p) => s + p[0], 0) / pts.length, z = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  if (!pointIn(x, z, pts)) return null;
+  const area = Math.abs(pts.reduce((s, [x1, z1], i) => { const [x2, z2] = pts[(i + 1) % pts.length]; return s + x1 * z2 - x2 * z1; }, 0)) / 2;
+  const r = Math.min(Math.sqrt(area) * 0.3, 8, distTo(x, z, pts, true) - 0.5);
+  return r >= 1.5 ? { x, z, r } : null;
+}
+
+/**
+ * An entrance canopy for a street wall `face` (see wallFacing) of a building `h` metres tall: a
+ * slab `w` wide reaching `depth` out from the middle of the wall, on two posts at its outer
+ * corners. Null for a wall under 7 m or a building under 6 m (no room beside the name board).
+ */
+export function canopyOf(face, h) {
+  if (!face || face.len < 7 || h < 6) return null;
+  const w = Math.min(face.len * 0.4, 6), depth = 2.2;
+  const posts = [-1, 1].map((side) => ({
+    x: face.x + face.nx * (depth - 0.2) + face.nz * side * (w / 2 - 0.2),
+    z: face.z + face.nz * (depth - 0.2) - face.nx * side * (w / 2 - 0.2),
+  }));
+  return { w, depth, posts, front: { x: face.x + face.nx * depth, z: face.z + face.nz * depth } };
+}
+
+/** Whether (x, z) is on the carriageway of a road for cars, with `pad` metres to spare. */
+export function onRoad(x, z, roads, pad = 0.6) {
+  return roads.some((r) => !r.foot && distTo(x, z, r.pts, false) < r.width / 2 + pad);
 }
