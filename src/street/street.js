@@ -14,6 +14,7 @@ import { makeCharacter, dressCharacter, animateCharacter, loadAvatar, saveAvatar
 import { TYPES, scoreMap, scorePhotos, decide } from './placetype.js';
 import { generated } from './osm.js';
 import { loadTerrain } from './terrain.js';
+import { PHONE_MQ, panelAtSide } from './layout.js';
 
 // How each kind of place opens. `door`: the label of a door into an interior (none: an open place).
 // `fill`: what to build when the map has no buildings ('city': a generated block, 'open': nothing).
@@ -1152,6 +1153,14 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (t.hidden = true), ms);
   }
+  // On a phone the help line is hidden (it would cover the joystick and the map): say it once,
+  // for the mode in use, when the visitor can see it.
+  let helped = false;
+  function phoneHelp() {
+    if (helped || !matchMedia(PHONE_MQ).matches) return;
+    helped = true;
+    showToast(nav === 'album' ? 'הבא והקודם לעבור בין התמונות · גרירה לסיבוב המצלמה' : isTouch ? 'ג׳ויסטיק להליכה · גרירה לסיבוב · הקשה על תמונה להגדלה' : 'WASD להליכה · גרירה לסיבוב', 5000);
+  }
   function markFound(m) {
     if (m.found) return;
     m.found = true;
@@ -1330,7 +1339,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     if (act === 'close-photo') closePhoto();
     if (act === 'next') albumStep(1);
     if (act === 'nav-mode') setNav(nav === 'album' ? 'game' : 'album');
-    if (act === 'pick-nav') { $('.st-choose').hidden = true; setNav(e.target.closest('[data-nav]').dataset.nav, true); }
+    if (act === 'pick-nav') { $('.st-choose').hidden = true; setNav(e.target.closest('[data-nav]').dataset.nav, true); phoneHelp(); }
     if (act === 'thumb') goToStop(Number(e.target.closest('[data-i]').dataset.i));
     if (act === 'prev') albumStep(-1);
     if (act === 'type') {
@@ -1712,7 +1721,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     if (posing) {
       // Face the character, framed beside the panel (to its left on wide screens, above it on phones).
       const H = player.userData.height, ax = Math.sin(poseAng), az = Math.cos(poseAng), py = player.position.y;
-      const wide = root.clientWidth > 760, side = wide ? H * 0.45 : 0;
+      // The panel sits at the side on computers and on phones held sideways, else at the bottom.
+      const wide = panelAtSide(root.clientWidth, root.clientHeight), side = wide ? H * 0.45 : 0;
       const back = wide ? 2.3 : 3.4;
       camPos.set(player.position.x + ax * H * back, py + H * 0.62, player.position.z + az * H * back);
       headNow.set(player.position.x + az * side, py + (wide ? H * 0.5 : -H * 0.3), player.position.z - ax * side);
@@ -1734,6 +1744,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
         if (startAt && stops.length) goToStop(startAt === 'last' ? stops.length - 1 : 0);
         else if (firstTime && stops.length) $('.st-choose').hidden = false;
         else if (nav === 'album' && stops.length) goToStop(0);
+        if ($('.st-choose').hidden) phoneHelp(); // else once a mode is picked
       }
     } else {
       camera.position.lerp(camPos, 1 - Math.exp(-dt * 7));

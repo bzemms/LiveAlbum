@@ -422,3 +422,71 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
   .av-presets { grid-template-columns: repeat(4, 1fr); }
 }
 .dive.plain .dv-box { display: none; }
+
+/* ---------- Phones (checked on iPhone SE, 15 Pro, 15 Pro Max, and held sideways) ---------- */
+@media (max-width: 760px) {
+  /* Top bar: the buttons in one compact row, the place card on the row below. */
+  .st-top { flex-wrap: wrap; gap: 6px; }
+  .st-actions { flex: 1 0 100%; flex-wrap: nowrap; gap: 6px; }
+  .st-actions .st-btn { font-size: 0.8rem; padding: 7px 9px; }
+  .st-place { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 10px; max-width: 100%; }
+  .st-place b { font-size: 0.9rem; }
+  .st-place span { font-size: 0.65rem; }
+  .st-type { margin-top: 0; }
+  .st-types { top: calc(118px + env(safe-area-inset-top, 0px)); }
+  .st-toast { top: calc(118px + env(safe-area-inset-top, 0px)); }
+  /* The help line would cover the joystick and the map; it shows once as a toast instead. */
+  .st-help { display: none; }
+  /* Bottom: joystick left, map right, and everything else stacked above them. */
+  .st-joy { width: 116px; height: 116px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .st-radar { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .st-map { width: 116px; height: 116px; }
+  .st-album { bottom: calc(184px + env(safe-area-inset-bottom, 0px)); }
+  .st-strip { bottom: calc(246px + env(safe-area-inset-bottom, 0px)); }
+  .st-prompt { bottom: calc(316px + env(safe-area-inset-bottom, 0px)); }
+}
+/* A phone held sideways: little height, plenty of width. */
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Globe page: the album panel goes to the side, as on a computer. */
+  .panel { top: calc(10px + env(safe-area-inset-top, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: auto; right: calc(10px + env(safe-area-inset-right, 0px)); width: min(300px, 42vw); height: auto; }
+  .panel.collapsed { transform: translateX(110%); }
+  .viewer { left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: calc(100vw - min(300px, 42vw) - 40px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); max-width: 440px; }
+  .viewer img { max-height: 42vh; }
+  #toggle-panel { transform: none; }
+  /* Street: one row on top, and the album bar between the joystick and the map. */
+  .st-actions { flex: 0 1 auto; flex-wrap: nowrap; gap: 6px; }
+  .st-actions .st-btn { font-size: 0.8rem; padding: 7px 9px; }
+  .st-top { flex-wrap: nowrap; }
+  .st-place { padding: 6px 10px; }
+  .st-place b { font-size: 0.9rem; }
+  .st-place span { font-size: 0.65rem; }
+  .st-type { margin-top: 0; }
+  .st-joy { width: 96px; height: 96px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .st-map { width: 96px; height: 96px; }
+  .st-radar { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .st-album { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .st-strip { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  .st-prompt { bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
+  .st-toast, .st-types { top: calc(64px + env(safe-area-inset-top, 0px)); }
+  .street.nav-album .st-album { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .street.nav-album .st-strip { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  .st-help { display: none; } /* shown once as a toast instead, as in portrait */
+  body.locating .panel, body.touring .panel { transform: translateX(110%); }
+  /* Character panel at the side, the character beside it. */
+  .st-avatar { top: calc(10px + env(safe-area-inset-top, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: auto; right: calc(10px + env(safe-area-inset-right, 0px)); width: min(340px, 50vw); height: auto; border-radius: 16px; }
+}
+@media (max-width: 760px) {
+  /* Photo viewer: fits between the logo and the album panel; the buttons never break mid-word
+     (the arrows and the two actions go on two rows on narrow phones). */
+  .viewer img { max-height: max(110px, calc(100vh - 42vh - 64px - 24px - 190px - env(safe-area-inset-top, 0px))); max-height: max(110px, calc(100svh - 42vh - 64px - 24px - 190px - env(safe-area-inset-top, 0px))); /* the panel is 42vh tall: subtract it in vh, the larger unit in Safari */ }
+  .v-nav { flex-wrap: wrap; gap: 6px 8px; }
+  .v-nav .btn, #v-count { white-space: nowrap; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .viewer img { max-height: calc(100vh - 180px); max-height: calc(100svh - 180px); }
+  /* The place card on one line, and the toast and the character panel below the top bar. */
+  .st-place { flex-direction: row; flex-wrap: nowrap; align-items: center; white-space: nowrap; min-width: 0; overflow: hidden; }
+  .st-place span { overflow: hidden; text-overflow: ellipsis; }
+  .st-toast, .st-types { top: calc(58px + env(safe-area-inset-top, 0px)); }
+  .st-avatar { top: calc(58px + env(safe-area-inset-top, 0px)); }
+}

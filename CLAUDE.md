@@ -15,7 +15,15 @@ After every code change, before calling the work done, do all four, in this orde
    - `npm run build`: must build without errors.
    - `npm run test:smoke`: for any change to what the visitor sees or does (the globe, the street,
      panels, loading). Opens the app in a headless browser, goes down to the street, opens the
-     character panel, walks and comes back. Look at the screenshots in `tests/screens/`.
+     character panel, walks and comes back, on a desktop screen and on iPhone screens.
+   - **Always check how it looks on iPhone screens.** The smoke test runs every step on an iPhone SE
+     (375×667), iPhone 15 Pro (393×659), iPhone 15 Pro Max (430×739) and an iPhone held sideways
+     (734×343), with Safari's visible area, touch and the joystick, and fails if anything scrolls
+     sideways, leaves the screen or overlaps another control. Passing is not enough: open the
+     iPhone screenshots in `tests/screens/` (`iphone-*-*.png`) and look at them, and fix anything
+     cramped, cut off or hard to tap. New screens or panels go into the smoke test's steps and
+     layout checks. It runs in Chromium, so say so when something may behave differently in
+     Safari itself (for example the address bar, safe areas or video).
    - Add or update a unit test for the logic you changed. For a bug fix, the test should fail on
      the old code and pass on the new one; check that it does.
    - Supabase access rules: `supabase/tests/rls_test.sql` (see `supabase/README.md`) when the
@@ -29,7 +37,7 @@ After every code change, before calling the work done, do all four, in this orde
    If any test fails, don't merge: report it instead.
 
 In the final message, report each of the four: what the review found, the test results
-(numbers, and anything that failed or was skipped), what changed in the README, and the merge
+(numbers, anything that failed or was skipped, and what the iPhone screenshots showed), what changed in the README, and the merge
 (the commit now on the default branch).
 
 ## Branches
@@ -46,4 +54,6 @@ In the final message, report each of the four: what the review found, the test r
 - `src/street/buildings.js`, `dressing.js`: building facades and roofs; roads, sidewalks, cars.
 - `src/street/character.js`: the visitor's character and the customisation panel.
 - `src/street/placetype.js`: what kind of place a spot is (city, beach, nature, event…).
+- `src/street/layout.js`: phone vs. computer layout queries, shared by the CSS and the code.
+- `tests/`: unit tests (`*.test.js`) and the browser smoke test (`smoke.mjs`, desktop and iPhones).
 - `src/cloud.js`, `supabase/`: accounts, albums, storage, sharing.
