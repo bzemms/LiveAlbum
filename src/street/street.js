@@ -249,7 +249,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     <div class="st-toast" hidden></div>
     <div class="st-status" hidden></div>
     <div class="st-title"><b></b><span></span></div>
-    <div class="st-help">${isTouch ? 'ג׳ויסטיק להליכה · גרירה לסיבוב המצלמה · הקשה על תמונה להגדלה · הקשה על המפה להגדלה' : 'WASD או חצים להליכה · Shift לריצה · גרירה לסיבוב · E או לחיצה על תמונה להגדלה · M או לחיצה על המפה להגדלה'}</div>
+    <div class="st-help">${isTouch ? 'ג׳ויסטיק להליכה · גרירה לסיבוב · הקשה על תמונה או מפה להגדלה' : 'WASD או חצים להליכה · Shift לריצה · גרירה לסיבוב · E או לחיצה על תמונה להגדלה · M או לחיצה על המפה להגדלה'}</div>
     <div class="st-strip" hidden></div>
     <div class="st-choose" hidden>
       <div class="st-choose-card">
@@ -977,7 +977,15 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     if (mode !== 'street' || fading) return;
     if (!mapBig) { setMapBig(true); return; }
     const p = drawMap.pick(e.clientX, e.clientY);
-    if (!p) { showToast('הקישו על אחד הכוכבים — אפשר לקפוץ רק לתמונות של המקום', 2500); return; }
+    if (!p) {
+      // Said under the large map (a toast would sit behind it): jumps go only to this place's photos.
+      const hint = $('.st-map-hint');
+      hint.textContent = 'אפשר לקפוץ רק לכוכבים של התמונות';
+      hint.classList.add('warn');
+      clearTimeout(hint.t);
+      hint.t = setTimeout(() => { hint.textContent = 'הקישו על כוכב של תמונה כדי לקפוץ אליה'; hint.classList.remove('warn'); }, 2500);
+      return;
+    }
     setMapBig(false);
     jumpTo(p.x, p.z);
   });
@@ -1137,6 +1145,11 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   canvas.addEventListener('wheel', (e) => { camDist = Math.max(3, Math.min(16, camDist + e.deltaY * 0.01)); }, { passive: true });
 
   const joyEl = $('.st-joy'), knob = $('.st-knob');
+  // On touch screens the help line sits among the joystick and the map: let it go once it has been read.
+  const helpSeen = () => root.classList.add('st-help-seen');
+  if (isTouch) setTimeout(helpSeen, 15000);
+  joyEl.addEventListener('pointerdown', helpSeen);
+  $('.st-map').addEventListener('pointerdown', helpSeen);
   joyEl.addEventListener('pointerdown', (e) => { joy.id = e.pointerId; joyEl.setPointerCapture(e.pointerId); moveJoy(e); });
   joyEl.addEventListener('pointermove', (e) => { if (e.pointerId === joy.id) moveJoy(e); });
   const endJoy = () => { joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
