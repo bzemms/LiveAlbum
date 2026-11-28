@@ -179,6 +179,7 @@ function highlight() {
 }
 
 // ---------- Viewer ----------
+let prefetchTimer = 0;
 function open(i, { fly = false } = {}) {
   const p = state.photos[i];
   if (!p) return;
@@ -211,6 +212,9 @@ function open(i, { fly = false } = {}) {
   $('v-next').disabled = i >= state.photos.length - 1;
   $('v-locate').textContent = p.lat == null ? '📍 הוסף מיקום' : '📍 שנה מיקום';
   $('v-street').hidden = p.lat == null;
+  // Fetch the map around this photo in the background, so "to the street" opens fast.
+  clearTimeout(prefetchTimer);
+  if (p.lat != null) prefetchTimer = setTimeout(() => { if (state.photos[state.current] === p) import('./street/street.js').then((m) => m.prefetchArea(p.lat, p.lng)); }, 700);
   $('viewer').hidden = false;
   highlight();
   if (fly && p.lat != null) {
@@ -229,18 +233,43 @@ $('v-close').addEventListener('click', () => { stopTour(); close(); });
 // ---------- Down to the street ----------
 // The globe is how you travel; the place itself is a 3D street you walk through.
 let streetSession = null;
-async function goStreet(photo) {
-  if (streetSession || photo?.lat == null) return;
+// The album's places in time order: one per spot, starting with its earliest photo.
+function placesInOrder() {
+  const seen = new Map();
+  for (const p of state.photos) if (p.lat != null && !seen.has(keyOf(p))) seen.set(keyOf(p), p);
+  return [...seen.values()];
+}
+async function goStreet(photo, { again = false, startAt = null } = {}) {
+  if ((streetSession && !again) || photo?.lat == null) return;
   stopTour();
   close();
   stopSpin();
   const group = state.photos.filter((p) => p.lat != null && keyOf(p) === keyOf(photo));
-  globe.pointOfView({ lat: photo.lat, lng: photo.lng, altitude: 0.02 }, 2200);
+  const order = placesInOrder();
+  const at = order.findIndex((p) => keyOf(p) === keyOf(photo));
+  const labelOf = (p) => (p ? `${p.place || 'המקום'}` : null);
+  const neighbors = {
+    next: order[at + 1] ? { label: labelOf(order[at + 1]) } : null,
+    prev: order[at - 1] ? { label: labelOf(order[at - 1]) } : null,
+  };
+  // Start loading the street and its map right away, while the globe zooms in.
   const modP = import('./street/street.js');
-  await sleep(1900);
+  modP.then((m) => m.prefetchArea(photo.lat, photo.lng)).catch(() => {});
+  const typesP = import('./street/placetype.js');
+  $('dive').classList.remove('plain');
+  $('dive-place').textContent = photo.place || '';
+  $('dive-step').textContent = 'יורדים לרחוב…';
+  const bar = $('dive-bar');
+  bar.style.transition = '';
+  bar.style.transform = 'scaleX(0.06)';
+  if (!again) {
+    globe.pointOfView({ lat: photo.lat, lng: photo.lng, altitude: 0.02 }, 1800);
+    await sleep(1500);
+  }
+  $('dive').classList.remove('out');
   $('dive').hidden = false;
-  await sleep(450);
-  const { enterStreet } = await modP;
+  await sleep(again ? 250 : 350);
+  const [{ enterStreet }, types] = await Promise.all([modP, typesP]);
   $('street').hidden = false;
   document.body.classList.add('in-street');
   globe.pauseAnimation();
@@ -250,10 +279,41 @@ async function goStreet(photo) {
     place: photo.place,
     lat: photo.lat,
     lng: photo.lng,
+    // The kind of place: the visitor's earlier choice for this spot, else detected on the way in.
+    type: types.savedType(photo.lat, photo.lng),
+    neighbors,
+    startAt,
+    // "Next" past the last photo: back up over the globe, fly to the next place and go down there.
+    onPlace: async (dir) => {
+      const target = order[at + dir];
+      streetSession = null;
+      $('street').hidden = true;
+      document.body.classList.remove('in-street');
+      globe.resumeAnimation();
+      globe.pointOfView({ lat: photo.lat, lng: photo.lng, altitude: 0.05 });
+      $('dive').classList.add('out');
+      setTimeout(() => { $('dive').hidden = true; $('dive').classList.remove('out'); }, 700);
+      globe.pointOfView({ lat: (photo.lat + target.lat) / 2, lng: (photo.lng + target.lng) / 2, altitude: 1.3 }, 1300);
+      await sleep(1300);
+      goStreet(target, { startAt: dir > 0 ? 'first' : 'last' });
+    },
+    onTypeChange: (t) => {
+      types.saveType(photo.lat, photo.lng, t);
+      streetSession = null;
+      goStreet(photo, { again: true, startAt });
+    },
+    onProgress: (step, frac) => {
+      if (step) $('dive-step').textContent = step;
+      // The map download has no progress of its own: creep slowly towards the next step.
+      const bar = $('dive-bar');
+      bar.style.transition = frac < 0.3 ? 'transform 9s cubic-bezier(.1, .6, .3, 1)' : '';
+      bar.style.transform = `scaleX(${frac < 0.3 ? 0.45 : frac})`;
+    },
     onExit: () => {
       streetSession = null;
       // Fade back out to the globe instead of cutting.
       $('dive').classList.remove('out');
+      $('dive').classList.add('plain');
       $('dive').hidden = false;
       setTimeout(() => { $('dive').classList.add('out'); setTimeout(() => { $('dive').hidden = true; $('dive').classList.remove('out'); }, 700); }, 60);
       $('street').hidden = true;
@@ -267,10 +327,10 @@ async function goStreet(photo) {
     $('street').hidden = true;
     document.body.classList.remove('in-street');
     globe.resumeAnimation();
-    toast('לא הצלחנו לבנות את הרחוב. נסו שוב.');
+    toast('לא הצלחנו לבנות את המקום. נסו שוב.');
     return null;
   });
-  // Reveal the street with a fade rather than a cut.
+  // Reveal the place with a fade rather than a cut.
   $('dive').classList.add('out');
   setTimeout(() => { $('dive').hidden = true; $('dive').classList.remove('out'); }, 700);
   window.__street = streetSession; // handy for debugging in the console

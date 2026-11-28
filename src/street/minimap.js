@@ -3,7 +3,7 @@
 
 const PX = 2.2; // pixels per metre on the pre-drawn map
 
-export function makeMinimap(canvas, { radius, buildings, roads, night }) {
+export function makeMinimap(canvas, { radius, buildings, roads, night, ground = null, relief = 0 }) {
   const size = Math.ceil(radius * 2 * PX);
   const base = document.createElement('canvas');
   base.width = base.height = size;
@@ -11,6 +11,29 @@ export function makeMinimap(canvas, { radius, buildings, roads, night }) {
   const tx = (x) => (x + radius) * PX;
   b.fillStyle = night ? '#1b2236' : '#dfe6ea';
   b.fillRect(0, 0, size, size);
+  // Topography: hill shading lit from the north-west, and contour lines (every 2, 5 or 10 m).
+  if (ground && relief > 3) {
+    const n = Math.ceil(size / 2), m = (radius * 2) / n; // half resolution, scaled up smoothly
+    const img = new ImageData(n, n);
+    const step = relief < 25 ? 2 : relief < 80 ? 5 : 10;
+    const hgt = new Float32Array((n + 1) * (n + 1));
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) hgt[j * (n + 1) + i] = ground(-radius + i * m, -radius + j * m);
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const h = hgt[j * (n + 1) + i], hx = hgt[j * (n + 1) + i + 1], hz = hgt[(j + 1) * (n + 1) + i];
+        const shade = Math.max(-1, Math.min(1, ((hx - h) + (hz - h)) / m * 1.6)); // + facing the light (north-west)
+        const contour = Math.floor(h / step) !== Math.floor(hx / step) || Math.floor(h / step) !== Math.floor(hz / step);
+        const k = (j * n + i) * 4;
+        if (contour) { img.data.set(night ? [120, 140, 190, 150] : [150, 120, 80, 120], k); continue; }
+        img.data.set(shade > 0 ? [255, 255, 255, shade * (night ? 40 : 110)] : [20, 30, 50, -shade * (night ? 110 : 90)], k);
+      }
+    }
+    const t = document.createElement('canvas');
+    t.width = t.height = n;
+    t.getContext('2d').putImageData(img, 0, 0);
+    b.imageSmoothingEnabled = true;
+    b.drawImage(t, 0, 0, size, size);
+  }
   b.lineCap = b.lineJoin = 'round';
   for (const r of roads) {
     b.strokeStyle = r.foot ? (night ? '#3b4560' : '#f6f7f8') : night ? '#56617f' : '#ffffff';
@@ -36,6 +59,7 @@ export function makeMinimap(canvas, { radius, buildings, roads, night }) {
 
   function draw({ x, z, yaw, route, memories, door, scale = 1.25 }) {
     const W = canvas.clientWidth;
+    if (W < 8) return; // hidden (e.g. indoors): nothing to draw
     if (canvas.width !== W * dpr) { canvas.width = canvas.height = W * dpr; }
     const c = canvas.width / 2;
     ctx.setTransform(1, 0, 0, 1, 0, 0);

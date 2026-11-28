@@ -44,7 +44,7 @@ async function query(lat, lng, radius) {
   let lastErr;
   for (const url of ENDPOINTS) {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 10000);
+    const timer = setTimeout(() => ctl.abort(), 8000);
     try {
       const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }), signal: ctl.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -76,7 +76,7 @@ export function fromElements(elements, lat, lng) {
       roads.push({ pts, width: ROAD_WIDTH[tags.highway], foot: FOOT.has(tags.highway), name: tags.name || null });
     }
   }
-  return { buildings, roads, source: 'osm' };
+  return { buildings, roads, water: [], parks: [], sand: [], pois: [], source: 'osm' };
 }
 
 /** A believable block grid, used when the map service is unreachable or the area is unmapped. */
@@ -111,25 +111,50 @@ export function generated(seed = 7) {
       }
     }
   }
-  return { buildings, roads, source: 'generated' };
+  return { buildings, roads, water: [], parks: [], sand: [], pois: [], source: 'generated' };
 }
 
-export async function loadArea(lat, lng, radius = 230) {
-  // 1. OpenStreetMap vector tiles from a CDN: fast and reliable.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const empty = () => ({ buildings: [], roads: [], water: [], parks: [], sand: [], pois: [], source: 'none' });
+
+async function fetchArea(lat, lng, radius) {
+  // The vector tiles (a fast CDN) start at once. The Overpass API (same data, often slow)
+  // joins the race if the tiles fail or take more than a few seconds. Whatever arrives first
+  // wins, and after a fixed budget the scene opens with what it has, so the street always
+  // opens within about 10 seconds instead of waiting out every timeout in turn.
+  let done = false;
+  // Any real map data counts: a beach or a forest has few buildings, and that is the point.
+  const tiles = import('./tiles.js').then(({ loadFromTiles }) => loadFromTiles(lat, lng, radius)).then((area) =>
+    area.buildings.length || area.roads.length || area.water.length || area.parks.length || area.sand.length ? area : Promise.reject(new Error('empty')));
+  tiles.then(() => { done = true; }, () => {});
+  const overpass = Promise.race([tiles.then(() => new Promise(() => {}), () => {}), sleep(3500)])
+    .then(() => (done ? Promise.reject(new Error('not needed')) : query(lat, lng, radius)))
+    .then((els) => {
+      const area = fromElements(els, lat, lng);
+      return area.buildings.length || area.roads.length ? area : Promise.reject(new Error('empty'));
+    });
   try {
-    const { loadFromTiles } = await import('./tiles.js');
-    const area = await loadFromTiles(lat, lng, radius);
-    if (area.buildings.length >= 3) return area;
+    return await Promise.race([
+      Promise.any([tiles, overpass]),
+      sleep(10000).then(() => Promise.reject(new Error('map timeout'))),
+    ]);
   } catch {
-    /* try the Overpass API next */
+    // Nothing loaded at all: an empty area, and the scene decides what to put there.
+    return empty();
   }
-  // 2. The Overpass API: the same data, but often slow or overloaded.
-  try {
-    const els = await query(lat, lng, radius);
-    const area = fromElements(els, lat, lng);
-    if (area.buildings.length >= 3) return area;
-  } catch {
-    /* fall through to the generated neighbourhood */
+}
+
+// Areas already loaded (or loading) in this session, so going back to a place is instant and
+// a prefetch started earlier (when a photo is opened) is picked up by the street itself.
+const cache = new Map();
+export function loadArea(lat, lng, radius = 230) {
+  const key = `${lat.toFixed(5)},${lng.toFixed(5)},${radius}`;
+  if (!cache.has(key)) {
+    const p = fetchArea(lat, lng, radius);
+    cache.set(key, p);
+    // Don't keep a failed load: try the real map again next time.
+    p.then((a) => { if (a.source !== 'osm') cache.delete(key); });
+    if (cache.size > 30) cache.delete(cache.keys().next().value);
   }
-  return generated(Math.round(Math.abs(lat * 1000 + lng * 1000)));
+  return cache.get(key);
 }
