@@ -10,6 +10,7 @@ import { peopleFrom } from './figures.js';
 import { depthOf } from './depth.js';
 import { buildCity } from './buildings.js';
 import { dressStreet } from './dressing.js';
+import { makeCharacter, dressCharacter, animateCharacter, loadAvatar, saveAvatar, mountAvatarPanel } from './character.js';
 import { TYPES, scoreMap, scorePhotos, decide } from './placetype.js';
 import { generated } from './osm.js';
 
@@ -96,43 +97,6 @@ function planksTexture() {
   t.repeat.set(6, 4);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
-}
-
-// ---------- Character ----------
-function makeCharacter() {
-  const g = new THREE.Group();
-  const shirt = new THREE.MeshLambertMaterial({ color: 0xf4f4f0 });
-  const pants = new THREE.MeshLambertMaterial({ color: 0x23262d });
-  const skin = new THREE.MeshLambertMaterial({ color: 0xe0b48f });
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.5, 4, 10), shirt);
-  torso.position.y = 1.2;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), skin);
-  head.position.y = 1.72;
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.205, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), pants);
-  hair.position.y = 1.74;
-  const limb = (w, h, mat) => {
-    const pivot = new THREE.Group();
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat);
-    m.position.y = -h / 2;
-    pivot.add(m);
-    return pivot;
-  };
-  const legL = limb(0.17, 0.82, pants), legR = limb(0.17, 0.82, pants);
-  legL.position.set(-0.12, 0.84, 0); legR.position.set(0.12, 0.84, 0);
-  const armL = limb(0.12, 0.62, shirt), armR = limb(0.12, 0.62, shirt);
-  armL.position.set(-0.36, 1.48, 0); armR.position.set(0.36, 1.48, 0);
-  g.add(torso, head, hair, legL, legR, armL, armR);
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  g.userData = { legL, legR, armL, armR, phase: 0 };
-  return g;
-}
-function animateCharacter(ch, speed, dt) {
-  const u = ch.userData;
-  u.phase += dt * (speed > 0.1 ? 4 + speed * 1.1 : 0);
-  const swing = speed > 0.1 ? Math.min(0.8, 0.35 + speed * 0.07) : 0;
-  const s = Math.sin(u.phase) * swing;
-  const ease = (o, v) => (o.rotation.x += (v - o.rotation.x) * Math.min(1, dt * 12));
-  ease(u.legL, s); ease(u.legR, -s); ease(u.armL, -s * 0.8); ease(u.armR, s * 0.8);
 }
 
 // ---------- Photo frame ----------
@@ -226,14 +190,18 @@ function makeStandee(fig) {
 }
 
 // ---------- Main ----------
-export async function enterStreet({ root, photos, place, lat, lng, onExit, type: wantType = null, onTypeChange = null, neighbors = {}, onPlace = null, startAt = null }) {
+export const prefetchArea = (lat, lng) => loadArea(lat, lng).catch(() => {});
+
+export async function enterStreet({ root, photos, place, lat, lng, onExit, onProgress, type: wantType = null, onTypeChange = null, neighbors = {}, onPlace = null, startAt = null }) {
+  // Report a loading step, then give the browser a moment to paint it before heavy work.
+  const progress = async (step, frac) => { onProgress?.(step, frac); await new Promise((r) => setTimeout(r, 16)); };
   const night = photos.filter((p) => p.date && (p.date.getHours() >= 18 || p.date.getHours() < 6)).length > photos.length / 2;
   let T = night ? NIGHT : DAY;
 
   root.innerHTML = `
     <canvas class="st-canvas"></canvas>
     <div class="st-top">
-      <div class="st-actions"><button class="st-btn" data-act="exit">🌍 חזרה לגלובוס</button><button class="st-btn gold" data-act="leave-photo" hidden>↩ יציאה מהתמונה</button><button class="st-btn" data-act="nav-mode" type="button"></button></div>
+      <div class="st-actions"><button class="st-btn" data-act="exit">🌍 חזרה לגלובוס</button><button class="st-btn" data-act="avatar">🧍 הדמות שלי</button><button class="st-btn gold" data-act="leave-photo" hidden>↩ יציאה מהתמונה</button><button class="st-btn" data-act="nav-mode" type="button"></button></div>
       <div class="st-place"><b></b><span></span><button class="st-type" data-act="type" type="button"></button></div>
     </div>
     <div class="st-types" hidden></div>
@@ -255,7 +223,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
     <div class="st-album"><button class="st-btn" data-act="prev" type="button">‹ הקודם</button><span class="st-album-count"></span><button class="st-btn gold" data-act="next" type="button">הבא ›</button></div>
     <div class="st-joy" ${isTouch ? '' : 'hidden'}><div class="st-knob"></div></div>
     <div class="st-photo" hidden><figure><img alt=""><video controls playsinline hidden></video><figcaption><b></b><span></span></figcaption></figure><div class="st-photo-actions"><button class="st-btn" data-act="prev" type="button">‹</button><button class="st-btn" data-act="enter-photo">🔮 היכנסו לתמונה</button><button class="st-btn" data-act="close-photo">✕ סגור</button><button class="st-btn gold st-next-photo" data-act="next" type="button">הבא ›</button></div></div>
-    <div class="st-loading"><div class="st-spinner"></div><div>יורדים לרחוב…</div></div>`;
+    <div class="st-avatar" hidden></div>
+`;
   const $ = (s) => root.querySelector(s);
   $('.st-place b').textContent = place || 'המקום';
 
@@ -281,16 +250,16 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
   sun.shadow.bias = -0.0005;
   street.add(sun, sun.target);
 
+  await progress('מורידים את מפת השכונה', 0.15);
   let area = await loadArea(lat, lng);
   // The kind of place: the visitor's choice, else a guess from the map and the photos.
   let type = TYPES[wantType] ? wantType : null;
   const autoType = !type;
   if (!type) {
-    $('.st-loading div:last-child').textContent = 'מזהים איזה מקום זה…';
+    await progress('מזהים איזה מקום זה', 0.4);
     let photoScores = null;
     try { photoScores = await Promise.race([scorePhotos(photos), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 8000))]); } catch { /* map only */ }
     type = decide(scoreMap(area), photoScores);
-    $('.st-loading div:last-child').textContent = 'יורדים לרחוב…';
   }
   const CFG = SCENES[type];
   const mapped = area.source === 'osm';
@@ -300,6 +269,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
   $('.st-type').textContent = `${TYPES[type].icon} ${TYPES[type].label}${autoType ? ' (זוהה)' : ''} ▾`;
   // Open places: grass or sand underfoot, and the sky a little brighter.
   if (CFG.ground) T = { ...T, ground: CFG.ground[night ? 1 : 0] };
+  await progress('בונים את הבניינים', 0.5);
   const R = 260;
   const ground = new THREE.Mesh(new THREE.CircleGeometry(R + 120, 64), new THREE.MeshLambertMaterial({ color: T.ground }));
   ground.rotation.x = -Math.PI / 2;
@@ -426,6 +396,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
   if (venue && !venue.name) venue.name = (area.pois || []).find((p) => p.name && inPoly(p.x, p.z, venue.pts))?.name || null;
 
   buildCity(street, { solids, venue, walls: T.walls, night, shadows: renderer.shadowMap.enabled });
+  await progress('סוללים מדרכות ומחנים מכוניות', 0.7);
 
   // Door on the venue wall facing the street, and the outward direction from it.
   // Without a venue, the "door" is just the spot where the photos gather, facing along the street.
@@ -848,7 +819,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
   const hallBlocked = (x, z) => Math.abs(x) > HW - BODY - 0.1 || Math.abs(z) > HD - BODY - 0.1 || obstacles.some(([ox, oz, r]) => Math.hypot(x - ox, z - oz) < r);
 
   // ----- Player -----
-  const player = makeCharacter();
+  let avatar = loadAvatar();
+  const player = makeCharacter(avatar);
   let mode = 'street';
   let scene = street;
   // Start a short walk from the door, on open ground: straight out if possible, else a bit to the side.
@@ -1025,7 +997,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
   const onKey = (e) => {
     if (e.type === 'keydown') {
       skipIntro();
-      if (e.code === 'Escape') { if (mapBig) setMapBig(false); else if (!$('.st-photo').hidden) closePhoto(); else if (mode === 'photo') leavePhoto(); return; }
+      if (e.code === 'Escape') { if (posing) closeAvatar(); else if (mapBig) setMapBig(false); else if (!$('.st-photo').hidden) closePhoto(); else if (mode === 'photo') leavePhoto(); return; }
+      if (posing) return;
       if (e.code === 'KeyM' && mode === 'street') { setMapBig(!mapBig); return; }
       if (e.code === 'KeyE' && near) { openPhoto(near); return; }
       if (e.code === 'KeyQ' && near && mode !== 'photo') { enterPhoto(near); return; }
@@ -1048,6 +1021,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!drag || drag.id !== e.pointerId) return;
+    if (posing) { player.rotation.y += (e.clientX - drag.x) * 0.012; drag.x = e.clientX; drag.y = e.clientY; return; }
     yawGoal = null;
     yaw -= (e.clientX - drag.x) * 0.006;
     pitch = Math.max(0.05, Math.min(1.1, pitch + (e.clientY - drag.y) * 0.004));
@@ -1055,7 +1029,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
   });
   const ray = new THREE.Raycaster();
   canvas.addEventListener('pointerup', (e) => {
-    if (drag && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) {
+    if (drag && !posing && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) {
       const r = canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
       const hit = ray.intersectObjects(pickables.filter((m) => isIn(m, scene)), false)[0];
@@ -1206,6 +1180,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
         $('.st-radar').hidden = true;
         $('[data-act="leave-photo"]').hidden = false;
         $('[data-act="exit"]').hidden = true;
+        $('[data-act="avatar"]').hidden = true;
         showToast('🔮 אתם בתוך התמונה. הסתובבו כדי לראות את העומק');
       });
     } catch (e) {
@@ -1231,13 +1206,40 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
       $('.st-radar').hidden = mode !== 'street';
       $('[data-act="leave-photo"]').hidden = true;
       $('[data-act="exit"]').hidden = false;
+      $('[data-act="avatar"]').hidden = false;
     });
   }
+  // Character picker: the camera swings round to face the visitor while it is open.
+  let posing = false, poseAng = 0;
+  const avatarPanel = mountAvatarPanel($('.st-avatar'), {
+    renderer,
+    get: () => avatar,
+    set: (cfg) => { avatar = cfg; dressCharacter(player, avatar); saveAvatar(avatar); },
+  });
+  const openAvatar = () => {
+    if (posing || mode === 'photo') return;
+    if (intro < 1) { intro = 1; $('.st-title').hidden = true; root.classList.remove('st-intro'); }
+    posing = true;
+    keys.clear(); vel.set(0, 0);
+    player.rotation.y = poseAng = yaw;
+    avatarPanel.open();
+    $('.st-avatar').hidden = false;
+    root.classList.add('st-posing');
+  };
+  const closeAvatar = () => {
+    if (!posing) return;
+    posing = false;
+    $('.st-avatar').hidden = true;
+    root.classList.remove('st-posing');
+    yaw = player.rotation.y + Math.PI;
+  };
+  $('.st-avatar').addEventListener('click', (e) => { if (e.target.closest('[data-av="done"]')) closeAvatar(); });
   // The root element outlives each scene (a new place or type reuses it), so this listener is
   // removed in stop(); otherwise an old scene's buttons would keep firing.
   const onRootClick = (e) => {
     if (!running) return;
     const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'avatar') openAvatar();
     if (act === 'close-photo') closePhoto();
     if (act === 'next') albumStep(1);
     if (act === 'nav-mode') setNav(nav === 'album' ? 'game' : 'album');
@@ -1466,7 +1468,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
 
     // Movement relative to the camera.
     let ix = 0, iz = 0;
-    if (!viewing) {
+    if (!viewing && !posing) {
       if (keys.has('KeyW') || keys.has('ArrowUp')) iz -= 1;
       if (keys.has('KeyS') || keys.has('ArrowDown')) iz += 1;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
@@ -1616,6 +1618,14 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
     // Third-person camera: eased toward where it wants to be, so collision moves never snap.
     camPos.copy(followPos());
     const headNow = tmp2.copy(player.position); headNow.y += 1.6;
+    if (posing) {
+      // Face the character, framed beside the panel (to its left on wide screens, above it on phones).
+      const H = player.userData.height, ax = Math.sin(poseAng), az = Math.cos(poseAng);
+      const wide = root.clientWidth > 760, side = wide ? H * 0.45 : 0;
+      const back = wide ? 2.3 : 3.4;
+      camPos.set(player.position.x + ax * H * back, H * 0.62, player.position.z + az * H * back);
+      headNow.set(player.position.x + az * side, wide ? H * 0.5 : -H * 0.3, player.position.z - ax * side);
+    }
     if (intro < 1) {
       // Opening shot: circle down from above the venue to behind the visitor.
       intro = Math.min(1, intro + (dt * introSpeed) / INTRO_S);
@@ -1686,7 +1696,12 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, type:
   intro = 0.0001;
   setNav(nav); // after `intro` exists: applies the mode's HUD
   root.classList.add('st-intro');
-  $('.st-loading').classList.add('done');
+  // Compile the shaders before the reveal (in parallel where the browser supports it), so the
+  // first frames don't stall.
+  await progress('מכינים את התצוגה', 0.88);
+  try { await Promise.race([renderer.compileAsync(street, camera), new Promise((r) => setTimeout(r, 4000))]); } catch { /* compile on first frame */ }
+  renderer.render(street, camera);
+  await progress('', 1);
   requestAnimationFrame(step);
   return { stop, type, debug: { get logicMs() { return perf.logic; }, get pixelRatio() { return renderer.getPixelRatio(); }, player, camera, solids, dressing, venue, memories, standees, videoFrames, get mode() { return mode; }, markerPos, door, out } };
 }

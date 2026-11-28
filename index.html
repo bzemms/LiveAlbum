@@ -95,7 +95,28 @@
     </div>
 
     <div class="street" id="street" hidden></div>
-    <div class="dive" id="dive" hidden></div>
+    <div class="dive" id="dive" hidden>
+      <div class="dv-box" role="status" aria-live="polite">
+        <div class="dv-scene" aria-hidden="true">
+          <div class="dv-pin"></div>
+          <div class="dv-city">
+          <i style="--h:34px;--d:0"></i>
+          <i style="--h:58px;--d:1"></i>
+          <i style="--h:44px;--d:2"></i>
+          <i style="--h:78px;--d:3"></i>
+          <i style="--h:52px;--d:4"></i>
+          <i style="--h:66px;--d:5"></i>
+          <i style="--h:40px;--d:6"></i>
+          <i style="--h:56px;--d:7"></i>
+          <i style="--h:36px;--d:8"></i>
+          </div>
+          <div class="dv-road"><span class="dv-car"></span></div>
+        </div>
+        <b class="dv-place" id="dive-place"></b>
+        <span class="dv-step" id="dive-step">יורדים לרחוב…</span>
+        <div class="dv-bar"><i id="dive-bar"></i></div>
+      </div>
+    </div>
     <div class="modal" id="auth" hidden role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <form class="modal-card" id="auth-form">
         <h2 id="auth-title">האלבום שלך, שמור בענן הפרטי</h2>
