@@ -116,54 +116,18 @@ body.locating #globe { cursor: crosshair; }
 
 /* Photo viewer */
 .viewer {
-  --v-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
-  position: fixed; left: calc(24px + env(safe-area-inset-left, 0px)); bottom: var(--v-bottom);
+  position: fixed; left: calc(24px + env(safe-area-inset-left, 0px)); bottom: calc(28px + env(safe-area-inset-bottom, 0px));
   width: min(440px, calc(100vw - 440px)); z-index: 3;
-  /* Never taller than the room above it, so the navigation stays on screen even for tall photos. */
-  max-height: calc(100dvh - var(--v-bottom) - 84px - env(safe-area-inset-top, 0px));
-  display: flex; flex-direction: column; gap: 12px; animation: rise 0.45s ease;
+  display: flex; flex-direction: column; gap: 10px; animation: rise 0.45s ease;
 }
-.viewer figure {
-  margin: 0; background: #fbfaf7; color: #1d2329; padding: 12px 12px 14px; border-radius: 6px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6); transform: rotate(-1.2deg);
-  display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto;
-}
-.viewer img, .viewer video { width: 100%; max-height: 46vh; min-height: 0; flex: 0 1 auto; object-fit: contain; display: block; border-radius: 2px; background: transparent; }
-.viewer video { background: #000; }
-.viewer figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 4px 0; flex: none; }
+.viewer figure { margin: 0; background: #fbfaf7; color: #1d2329; padding: 12px 12px 14px; border-radius: 6px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6); transform: rotate(-1.2deg); }
+.viewer img { width: 100%; max-height: 46vh; object-fit: cover; display: block; border-radius: 2px; background: #ddd; }
+.viewer figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 4px 0; }
 .v-place { font-family: var(--f-display); font-weight: 700; font-size: 1.1rem; }
 .v-date { font-size: 0.85rem; color: #5b6670; white-space: nowrap; }
-
-/* Navigation: a big gold "next" circle in the middle, the previous photo to its right and the next to its left. */
-.v-nav { flex: none; display: flex; justify-content: center; align-items: center; gap: 18px; }
-.v-center { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.v-go {
-  width: 66px; height: 66px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.85); cursor: pointer;
-  display: grid; place-items: center; color: var(--gold-ink);
-  background: radial-gradient(circle at 35% 30%, #fff1c4, var(--gold) 55%, #e9a93a);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 0 6px rgba(255, 214, 120, 0.18);
-  transition: transform 0.15s ease, box-shadow 0.2s ease;
-  animation: v-pulse 2.4s ease-in-out infinite;
-}
-.v-go svg { width: 32px; height: 32px; margin-left: -3px; }
-.v-go:hover { transform: scale(1.07); }
-.v-go:active { transform: scale(0.95); }
-.v-go:disabled { opacity: 0.4; cursor: default; animation: none; transform: none; }
-@keyframes v-pulse { 50% { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 0 12px rgba(255, 214, 120, 0.06); } }
-#v-count {
-  direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; font-size: 0.8rem; color: var(--ink);
-  background: var(--glass); padding: 2px 10px; border-radius: 999px;
-}
-.v-thumb {
-  width: 64px; height: 64px; padding: 0; border-radius: 12px; overflow: hidden; cursor: pointer;
-  border: 2px solid rgba(255, 255, 255, 0.7); background: #222; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-  opacity: 0.85; transition: transform 0.15s ease, opacity 0.15s ease;
-}
-.v-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.v-thumb:hover { opacity: 1; transform: scale(1.06); }
-.v-thumb.none { visibility: hidden; }
-.v-go:focus-visible, .v-thumb:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
-.v-tools { flex: none; display: flex; justify-content: center; align-items: center; gap: 10px; }
-.v-tools .icon-btn { background: var(--glass); backdrop-filter: blur(8px); }
+.v-nav #v-count { direction: ltr; unicode-bidi: isolate; }
+.v-nav { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.v-nav .icon-btn { background: var(--glass); backdrop-filter: blur(8px); }
 @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
 
 .drop {
@@ -181,10 +145,8 @@ body.locating #globe { cursor: crosshair; }
 @media (max-width: 760px) {
   .panel { top: auto; left: calc(10px + env(safe-area-inset-left, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: auto; height: 42vh; padding: 14px; }
   .panel.collapsed { transform: translateY(110%); }
-  .viewer { left: 16px; width: calc(100vw - 32px); --v-bottom: calc(42vh + 24px); max-height: calc(100dvh - var(--v-bottom) - 64px - env(safe-area-inset-top, 0px)); gap: 8px; }
-  .viewer img, .viewer video { max-height: 30vh; }
-  .v-go { width: 56px; height: 56px; } .v-go svg { width: 26px; height: 26px; }
-  .v-thumb { width: 50px; height: 50px; }
+  .viewer { left: 16px; width: calc(100vw - 32px); bottom: calc(42vh + 24px); }
+  .viewer img { max-height: 30vh; }
   .locator { margin-left: 0; width: calc(100vw - 24px); }
   body.locating .panel { transform: translateY(110%); opacity: 0; }
   .brand .tag { display: none; }
@@ -193,10 +155,10 @@ body.locating #globe { cursor: crosshair; }
   h1 { font-size: 1.15rem; }
   #toggle-panel { transform: rotate(-90deg); }
   body.touring .panel { transform: translateY(110%); opacity: 0; }
-  body.touring .viewer { --v-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
+  body.touring .viewer { bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
   .credit { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .viewer, .v-go { animation: none; } .panel { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .viewer { animation: none; } .panel { transition: none; } }
 
 /* Street level */
 .dive { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, #24345e, #0b1124 70%); animation: dive-in 0.5s ease forwards; pointer-events: none; }
@@ -320,10 +282,12 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
 .st-photo-actions { display: flex; gap: 10px; }
 
 /* Videos */
+.viewer video { width: 100%; max-height: 46vh; display: block; border-radius: 2px; background: #000; }
 .item { position: relative; }
 .vid-badge { position: absolute; right: 22px; top: 22px; width: 20px; height: 20px; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 0.6rem; display: grid; place-items: center; pointer-events: none; }
 .vid-dot { position: absolute; bottom: -6px; left: -8px; width: 20px; height: 20px; border-radius: 50%; background: #e2445c; color: #fff; font-size: 0.6rem; display: grid; place-items: center; }
 .st-photo video { display: block; max-width: 100%; max-height: 72vh; background: #000; }
+@media (max-width: 760px) { .viewer video { max-height: 30vh; } }
 
 /* Smooth transitions in the street */
 .street::before { content: ""; position: absolute; inset: 0; z-index: 4; background: #070a12; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
