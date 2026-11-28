@@ -265,11 +265,13 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     <div class="st-album">
       <button class="st-side" data-act="prev" type="button" aria-label="התמונה הקודמת"><img alt="" hidden><span></span></button>
       <div class="st-album-mid">
-        <button class="st-go" data-act="next" type="button" aria-label="התמונה הבאה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="st-go" data-act="next" type="button" aria-label="התמונה הבאה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <span class="st-album-count"></span>
       </div>
       <button class="st-side" data-act="next" type="button" aria-label="התמונה הבאה"><img alt="" hidden><span></span></button>
     </div>
+    <button class="st-place-btn prev" data-act="place-prev" type="button" hidden><b>✈️ →</b><span></span></button>
+    <button class="st-place-btn next" data-act="place-next" type="button" hidden><b>← ✈️</b><span></span></button>
     <div class="st-joy" ${isTouch ? '' : 'hidden'}><div class="st-knob"></div></div>
     <div class="st-photo" hidden><figure><img alt=""><video controls playsinline hidden></video><figcaption><b></b><span></span></figcaption></figure><div class="st-photo-actions"><button class="st-btn" data-act="enter-photo">🔮 היכנסו לתמונה</button><button class="st-btn" data-act="close-photo">✕ סגור</button></div></div>
     <div class="st-avatar" hidden></div>
@@ -1375,6 +1377,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     if (act === 'pick-nav') { $('.st-choose').hidden = true; setNav(e.target.closest('[data-nav]').dataset.nav, true); phoneHelp(); }
     if (act === 'thumb') goToStop(Number(e.target.closest('[data-i]').dataset.i));
     if (act === 'prev') albumStep(-1);
+    if (act === 'place-next') goPlace(1);
+    if (act === 'place-prev') goPlace(-1);
     if (act === 'type') {
       const menu = $('.st-types');
       if (!menu.hidden) { menu.hidden = true; return; }
@@ -1434,22 +1438,27 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     root.querySelectorAll('.st-thumb').forEach((t, i) => t.classList.toggle('on', i === stopIdx));
     root.querySelector('.st-thumb.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     const last = stopIdx >= stops.length - 1;
-    // The photos either side of the big "next" circle; past the ends, the next or previous place.
-    const side = (b, stop, nb) => {
+    // The photos of this place either side of the big "next" circle. The circle stays in this place;
+    // other places have their own buttons at the sides of the screen.
+    const side = (b, stop) => {
       const im = b.querySelector('img'), tag = b.querySelector('span');
       im.hidden = !stop;
-      if (stop) { im.src = stop.photo.thumb; tag.textContent = stop.photo.video ? '▶' : ''; }
-      else tag.textContent = nb ? `✈️ ${nb.label}` : '';
-      b.classList.toggle('place', !stop && !!nb);
-      b.classList.toggle('none', !stop && !nb);
-      b.disabled = !stop && !nb;
+      if (stop) im.src = stop.photo.thumb;
+      tag.textContent = stop?.photo.video ? '▶' : '';
+      b.classList.toggle('none', !stop);
+      b.disabled = !stop;
     };
     const [prevSide, nextSide] = root.querySelectorAll('.st-side');
-    side(prevSide, stops[stopIdx - 1], neighbors.prev);
-    side(nextSide, stops[stopIdx + 1], neighbors.next);
+    side(prevSide, stops[stopIdx - 1]);
+    side(nextSide, stops[stopIdx + 1]);
     const go = $('.st-go');
-    go.disabled = last && !neighbors.next;
-    go.title = !last ? 'הבא' : neighbors.next ? neighbors.next.label : 'סוף האלבום';
+    go.disabled = last;
+    go.title = last ? 'זו התמונה האחרונה במקום הזה' : 'התמונה הבאה';
+    for (const [sel, nb, word] of [['.st-place-btn.next', neighbors.next, 'המקום הבא'], ['.st-place-btn.prev', neighbors.prev, 'המקום הקודם']]) {
+      const b = $(sel);
+      b.hidden = !(nb && onPlace);
+      if (nb) { b.querySelector('span').textContent = nb.label; b.setAttribute('aria-label', `${word}: ${nb.label}`); b.title = `${word}: ${nb.label}`; }
+    }
   };
   // Navigation mode: 'album' (photos one after another, no walking HUD) or 'game' (walk and explore).
   const NAV_KEY = 'livealbum.nav';
@@ -1530,15 +1539,21 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     if (intro < 1) { introSpeed = 3.5; return; }
     const n = stopIdx + dir;
     if (n >= 0 && n < stops.length) return goToStop(n);
+    // Next / previous stay in this place: past its ends, point at the place buttons instead.
+    if (dir < 0) return;
+    if (neighbors.next && onPlace) {
+      showToast('זו התמונה האחרונה כאן. למקום הבא: הכפתור ✈️ בצד', 2800);
+      const b = $('.st-place-btn.next');
+      b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash');
+    } else showToast('🎉 זה סוף האלבום', 3000);
+  }
+  // Fly on to the next (dir 1) or previous (dir -1) place on the globe.
+  function goPlace(dir) {
     const nb = dir > 0 ? neighbors.next : neighbors.prev;
-    if (nb && onPlace) {
-      closePhoto();
-      showToast(`✈️ ממשיכים: ${nb.label}`, 2000);
-      setTimeout(() => { stop({ quiet: true }); onPlace(dir); }, 900);
-    } else if (dir > 0) {
-      closePhoto();
-      showToast('🎉 זה סוף האלבום', 3000);
-    }
+    if (!nb || !onPlace) return;
+    closePhoto();
+    showToast(`✈️ ממשיכים: ${nb.label}`, 2000);
+    setTimeout(() => { stop({ quiet: true }); onPlace(dir); }, 900);
   }
   updateAlbum();
 

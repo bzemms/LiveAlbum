@@ -82,7 +82,7 @@ function layoutProblems(sels) {
 const STREET_UI = ['.st-actions', '.st-place', '.st-radar', '.st-album', '.st-strip', '.st-help', '.st-joy', '.st-prompt', '.st-count', '.st-toast'];
 const GLOBE_UI = ['.brand', '.panel', '.viewer', '#show-panel'];
 const PANEL_UI = ['.st-actions', '.st-avatar'];
-const ALBUM_UI = ['.st-actions', '.st-photo figure', '.st-photo-actions', '.st-go', '.st-side'];
+const ALBUM_UI = ['.st-actions', '.st-photo figure', '.st-photo-actions', '.st-go', '.st-side', '.st-place-btn'];
 
 const errors = [];
 const log = (s) => console.log(s);
@@ -193,11 +193,21 @@ try {
         });
       });
       if (under) err('the open photo runs under the next circle');
-      // The first sample place has one photo: nothing before it, and the next place after it.
+      // The first sample place has one photo: no photos either side of the circle, which stays in this
+      // place (disabled on its last photo), and a separate button to the next place (none before the first).
       const sides = await page.$$eval('.st-side', (b) => b.map((x) => x.className));
-      if (!/\bnone\b/.test(sides[0]) || !/\bplace\b/.test(sides[1])) err(`wrong photos either side of the circle: ${sides}`);
+      if (!sides.every((c) => /\bnone\b/.test(c))) err(`photos of other places beside the circle: ${sides}`);
+      if (!(await page.locator('.st-go').isDisabled())) err('the circle is not disabled on the last photo of the place');
+      if (!(await page.locator('.st-place-btn.next').isVisible()) || await page.locator('.st-place-btn.prev').isVisible()) err('wrong place buttons on the first place');
+      // The circle's arrow points up.
+      const d = await page.$eval('.st-go path', (e) => e.getAttribute('d'));
+      if (d !== 'M5 15l7-7 7 7') err(`the circle's arrow does not point up (${d})`);
       await shot('album-tall');
       await layout('album with a tall photo', ALBUM_UI);
+      // Space on the last photo of a place must not fly to another place.
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(1600);
+      if (await page.evaluate(() => document.getElementById('street').hidden)) err('next on the last photo left for another place');
       await page.click('[data-act="close-photo"]');
       await page.click('[data-act="nav-mode"]');
 

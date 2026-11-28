@@ -358,7 +358,7 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 6px rgba(255, 214, 120, 0.2);
   transition: transform 0.15s ease; animation: st-go-pulse 2.4s ease-in-out infinite;
 }
-.st-go svg { width: 34px; height: 34px; margin-left: -3px; }
+.st-go svg { width: 34px; height: 34px; margin-top: -3px; }
 .st-go:hover { transform: scale(1.07); }
 .st-go:active { transform: scale(0.94); }
 .st-go:disabled { opacity: 0.4; cursor: default; animation: none; transform: none; }
@@ -375,7 +375,6 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
 .st-side img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .st-side span:empty { display: none; }
 .st-side img:not([hidden]) + span { position: absolute; inset: auto 3px 3px auto; font-size: 0.6rem; background: rgba(0, 0, 0, 0.6); border-radius: 50%; width: 16px; height: 16px; display: grid; place-items: center; }
-.st-side.place span { display: grid; place-items: center; height: 100%; padding: 4px; font-size: 0.62rem; line-height: 1.2; text-align: center; overflow: hidden; }
 .st-side:hover { opacity: 1; transform: scale(1.06); }
 .st-side.none { visibility: hidden; }
 .st-go:focus-visible, .st-side:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
@@ -385,6 +384,23 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
 .street.nav-album .st-photo { padding-top: calc(16px + env(safe-area-inset-top, 0px)); padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
 .street.nav-album .st-photo img, .street.nav-album .st-photo video { max-height: calc(100dvh - 290px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
 .street.st-intro .st-album { opacity: 0.6; }
+/* Other places: their own buttons at the sides (next on the left, previous on the right), apart from the circle. */
+.st-place-btn {
+  position: absolute; bottom: calc(52px + env(safe-area-inset-bottom, 0px)); z-index: 6; width: 64px; padding: 7px 4px;
+  display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; color: #eef3f7;
+  background: rgba(10, 14, 22, 0.85); border: 1px solid rgba(255, 214, 120, 0.5); border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); transition: transform 0.15s ease;
+}
+.st-place-btn.next { left: calc(10px + env(safe-area-inset-left, 0px)); }
+.st-place-btn.prev { right: calc(10px + env(safe-area-inset-right, 0px)); }
+.st-place-btn b { font-size: 0.85rem; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
+.st-place-btn span { font-size: 0.62rem; line-height: 1.2; text-align: center; color: var(--gold); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.st-place-btn:hover { transform: scale(1.05); }
+.st-place-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.st-place-btn.flash { animation: st-place-flash 0.6s ease 3; }
+@keyframes st-place-flash { 50% { transform: scale(1.15); background: var(--gold); color: var(--gold-ink); } }
+.street:not(.nav-album) .st-place-btn { display: none; }
+.street.st-intro .st-place-btn { opacity: 0.6; }
 .street:has(.st-photo:not([hidden])) .st-strip { visibility: hidden; }
 @media (max-width: 760px) {
   .st-go { width: 60px; height: 60px; } .st-go svg { width: 28px; height: 28px; }
@@ -397,7 +413,6 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
   .st-album { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); gap: 12px; }
   .st-go { width: 50px; height: 50px; } .st-go svg { width: 24px; height: 24px; }
   .st-side { width: 42px; height: 42px; }
-  .st-side.place span { font-size: 0.5rem; }
   .st-album-mid { gap: 3px; }
   .st-album-count { font-size: 0.7rem; padding: 1px 8px; }
   .street.nav-album .st-strip { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
@@ -554,4 +569,9 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
   .street.nav-album .st-photo img, .street.nav-album .st-photo video { max-height: calc(100dvh - 130px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
   .st-go { width: 54px; height: 54px; } .st-go svg { width: 26px; height: 26px; }
   .st-side { width: 46px; height: 46px; }
+  /* The circle's column takes the right edge: both place buttons go to the left edge. */
+  .st-place-btn { bottom: auto; width: 58px; padding: 5px 3px; }
+  .st-place-btn.next { top: calc(50% - 62px); }
+  .st-place-btn.prev { top: calc(50% + 6px); left: calc(10px + env(safe-area-inset-left, 0px)); right: auto; }
+  .street.nav-album .st-photo { padding-left: calc(78px + env(safe-area-inset-left, 0px)); }
 }
