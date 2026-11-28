@@ -1,7 +1,7 @@
 // Building kinds, house numbers, street names and street-sign spots.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { kindOfPoi, kindOfTags, numberLabel, pickNumber, says, wallFacing, annotateBuildings, streetSignSpots, KINDS } from '../src/street/labels.js';
+import { kindOfPoi, kindOfTags, numberLabel, pickNumber, says, styleOf, domeOf, canopyOf, wallFacing, annotateBuildings, streetSignSpots, KINDS } from '../src/street/labels.js';
 import { fromElements } from '../src/street/osm.js';
 
 const square = (x, z, s = 10) => [[x, z], [x + s, z], [x + s, z + s], [x, z + s]];
@@ -144,4 +144,39 @@ test('annotateBuildings: a route number is not a street name', () => {
     streets: [{ name: '668', pts: [[-50, -4], [50, -4]] }, { name: 'יפו', pts: [[-50, -20], [50, -20]] }],
   });
   assert.equal(b.street, 'יפו');
+});
+
+test('styleOf: schools and houses of worship have their own look, other buildings none', () => {
+  assert.equal(styleOf('school').facade, 'school');
+  assert.ok(styleOf('school').canopy);
+  assert.equal(styleOf('kindergarten').facade, 'school');
+  assert.equal(styleOf('synagogue').facade, 'worship');
+  assert.equal(styleOf('synagogue').emblem, 'star');
+  assert.equal(styleOf('church').emblem, 'cross');
+  assert.ok(styleOf('mosque').dome);
+  for (const k of ['house', 'apartments', 'office', 'shop', null, undefined]) assert.equal(styleOf(k), null);
+  for (const k of ['school', 'synagogue', 'church', 'mosque', 'worship']) assert.ok(styleOf(k).walls.length);
+});
+
+test('domeOf: a dome that stays on the roof', () => {
+  const big = domeOf(square(0, 0, 20));
+  assert.deepEqual([big.x, big.z], [10, 10]);
+  assert.ok(Math.abs(big.r - 6) < 1e-9); // sqrt(400) * 0.3
+  // A long narrow roof: capped by the distance to the long walls, not by the area.
+  const narrow = domeOf([[0, 0], [40, 0], [40, 5], [0, 5]]);
+  assert.ok(narrow.r <= 2.5 - 0.5 + 1e-9, `r ${narrow.r}`);
+  assert.equal(domeOf([[0, 0], [40, 0], [40, 3], [0, 3]]), null); // no room
+  // An L whose vertex average falls outside the footprint.
+  assert.equal(domeOf([[0, 0], [30, 0], [30, 2], [2, 2], [2, 30], [0, 30]]), null);
+});
+
+test('canopyOf: two posts out from the middle of a wide street wall, none on small buildings', () => {
+  const face = { x: 5, z: 0, nx: 0, nz: -1, len: 10 };
+  const c = canopyOf(face, 9);
+  assert.equal(c.w, 4);
+  for (const p of c.posts) assert.ok(Math.abs(p.z + 2) < 1e-9, `post 2 m out: ${p.z}`);
+  assert.deepEqual(c.posts.map((p) => p.x).sort((a, b) => a - b), [3.2, 6.8]);
+  assert.equal(canopyOf(face, 4), null);
+  assert.equal(canopyOf({ ...face, len: 5 }, 9), null);
+  assert.equal(canopyOf(null, 9), null);
 });

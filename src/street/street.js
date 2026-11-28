@@ -12,6 +12,7 @@ import { buildCity } from './buildings.js';
 import { dressStreet } from './dressing.js';
 import { annotateBuildings } from './labels.js';
 import { buildSigns } from './signs.js';
+import { buildCivic } from './civic.js';
 import { makeCharacter, dressCharacter, animateCharacter, loadAvatar, saveAvatar, mountAvatarPanel } from './character.js';
 import { TYPES, scoreMap, scorePhotos, decide } from './placetype.js';
 import { generated } from './osm.js';
@@ -471,6 +472,10 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   // which set each one's floor height).
   // Their poles then count as solid: the visitor walks round them, and trees and cars go elsewhere.
   poles = markDraped(street, () => buildSigns(street, { solids, venue, streets: area.streets, roads: area.roads, ground: H, night, blocked: (x, z) => solidNear(x, z, 0.8) })).poles;
+  // Marks of public buildings: a Star of David, a cross, a mosque's dome, a school's entrance canopy.
+  poles = poles.concat(markDraped(street, () => buildCivic(street, {
+    solids, venue, night, shadows: renderer.shadowMap.enabled, ground: H, roads: area.roads, blocked: (x, z) => solidNear(x, z, 0.4),
+  })).posts);
   await progress('סוללים מדרכות ומחנים מכוניות', 0.7);
 
   // Door on the venue wall facing the street, and the outward direction from it.
@@ -1828,7 +1833,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
       sc.traverse((o) => {
         o.geometry?.dispose();
         const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-        mats.forEach((m) => { m.map?.dispose(); m.dispose(); });
+        mats.forEach((m) => { m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); });
       });
     }
     for (const { video } of videoShared.values()) { video.pause(); video.removeAttribute('src'); video.load(); }
