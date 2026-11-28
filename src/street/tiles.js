@@ -58,7 +58,7 @@ export async function loadFromTiles(lat, lng, radius = 230) {
   const proj = projector(lat, lng);
   const near = (pts) => pts.some(([x, z]) => Math.abs(x) < radius + 40 && Math.abs(z) < radius + 40);
   const toLocal = (ring) => ring.map(([lo, la]) => proj(la, lo));
-  const buildings = [], roads = [], water = [], parks = [], sand = [], wild = [], pois = [];
+  const buildings = [], roads = [], water = [], parks = [], sand = [], wild = [], pois = [], numbers = [], streets = [];
   const seen = new Set();
 
   for (const { x, y, buf } of tiles) {
@@ -72,6 +72,7 @@ export async function loadFromTiles(lat, lng, radius = 230) {
       }
     };
     const polys = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []);
+    const points = (g) => (g.type === 'Point' ? [g.coordinates] : g.type === 'MultiPoint' ? g.coordinates : []);
     const lines = (g) => (g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []);
 
     each('building', (f, gj) => {
@@ -105,6 +106,25 @@ export async function loadFromTiles(lat, lng, radius = 230) {
         if (pts.length > 1 && near(pts)) roads.push({ pts, width: spec[0], foot: spec[1], name: null });
       }
     });
+    // Street names come as their own lines (merged per street), house numbers as points.
+    each('transportation_name', (f, gj) => {
+      const p = f.properties;
+      const name = p['name:he'] || p.name;
+      if (!name) return;
+      const spec = ROAD[p.class] || ROAD.minor;
+      for (const line of lines(gj.geometry)) {
+        const pts = toLocal(line);
+        if (pts.length > 1 && near(pts)) streets.push({ name, pts, width: spec[0], foot: spec[1] });
+      }
+    });
+    each('housenumber', (f, gj) => {
+      if (!f.properties.housenumber) return;
+      // Points with the same number are merged into one MultiPoint feature.
+      for (const [lo, la] of points(gj.geometry)) {
+        const [px, pz] = proj(la, lo);
+        if (Math.abs(px) < radius + 40 && Math.abs(pz) < radius + 40) numbers.push({ x: px, z: pz, number: String(f.properties.housenumber) });
+      }
+    });
     each('water', (f, gj) => {
       for (const poly of polys(gj.geometry)) {
         const ring = toLocal(poly[0]);
@@ -128,11 +148,13 @@ export async function loadFromTiles(lat, lng, radius = 230) {
     });
     each('poi', (f, gj) => {
       const name = f.properties['name:he'] || f.properties.name || '';
-      if (gj.geometry.type !== 'Point') return;
-      const [lo, la] = gj.geometry.coordinates;
-      const [px, pz] = proj(la, lo);
-      if (Math.abs(px) < radius && Math.abs(pz) < radius) pois.push({ x: px, z: pz, name, cls: f.properties.class || '', sub: f.properties.subclass || '' });
+      for (const [lo, la] of points(gj.geometry)) {
+        const [px, pz] = proj(la, lo);
+        if (Math.abs(px) < radius && Math.abs(pz) < radius) pois.push({ x: px, z: pz, name, cls: f.properties.class || '', sub: f.properties.subclass || '' });
+      }
     });
   }
-  return { buildings, roads, water, parks, sand, wild, pois, source: 'osm' };
+  // Tiles overlap at their edges, so the same number point can come twice.
+  const uniq = [...new Map(numbers.map((n) => [`${n.x.toFixed(1)},${n.z.toFixed(1)},${n.number}`, n])).values()];
+  return { buildings, roads, water, parks, sand, wild, pois, numbers: uniq, streets, source: 'osm' };
 }

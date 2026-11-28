@@ -341,28 +341,60 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
 }
 .st-types .st-btn { text-align: right; }
 
-/* Album mode: next / previous */
+/* Album mode: a big gold "next" circle in the middle, the previous photo to its right and the next to its left.
+   It sits above the open photo too, so it is always there; game mode has no next button. */
 .st-album {
-  position: absolute; left: 50%; bottom: calc(48px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; background: rgba(10, 14, 22, 0.78); border: 1px solid var(--glass-line);
-  border-radius: 999px; padding: 6px; backdrop-filter: blur(10px); z-index: 3;
+  position: absolute; left: 50%; bottom: calc(40px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 18px; z-index: 6;
 }
-.st-album .st-btn { border-radius: 999px; padding: 9px 16px; font-size: 0.95rem; }
-.st-album .st-btn:disabled, .st-photo-actions .st-btn:disabled { opacity: 0.4; cursor: default; }
-.st-album-count { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; min-width: 44px; text-align: center; direction: ltr; }
+.street:not(.nav-album) .st-album { display: none; }
+.st-album-mid { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.st-go {
+  width: 70px; height: 70px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.9); cursor: pointer; padding: 0;
+  display: grid; place-items: center; color: var(--gold-ink);
+  background: radial-gradient(circle at 35% 30%, #fff1c4, var(--gold) 55%, #e9a93a);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 6px rgba(255, 214, 120, 0.2);
+  transition: transform 0.15s ease; animation: st-go-pulse 2.4s ease-in-out infinite;
+}
+.st-go svg { width: 34px; height: 34px; margin-left: -3px; }
+.st-go:hover { transform: scale(1.07); }
+.st-go:active { transform: scale(0.94); }
+.st-go:disabled { opacity: 0.4; cursor: default; animation: none; transform: none; }
+@keyframes st-go-pulse { 50% { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 13px rgba(255, 214, 120, 0.05); } }
+.st-album-count {
+  direction: ltr; font-variant-numeric: tabular-nums; font-size: 0.8rem; color: #eef3f7;
+  background: rgba(10, 14, 22, 0.8); padding: 2px 10px; border-radius: 999px;
+}
+.st-side {
+  position: relative; width: 62px; height: 62px; padding: 0; border-radius: 12px; overflow: hidden; cursor: pointer;
+  border: 2px solid rgba(255, 255, 255, 0.75); background: rgba(10, 14, 22, 0.85); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  opacity: 0.88; transition: transform 0.15s ease, opacity 0.15s ease; color: #eef3f7;
+}
+.st-side img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.st-side span:empty { display: none; }
+.st-side img:not([hidden]) + span { position: absolute; inset: auto 3px 3px auto; font-size: 0.6rem; background: rgba(0, 0, 0, 0.6); border-radius: 50%; width: 16px; height: 16px; display: grid; place-items: center; }
+.st-side.place span { display: grid; place-items: center; height: 100%; padding: 4px; font-size: 0.62rem; line-height: 1.2; text-align: center; overflow: hidden; }
+.st-side:hover { opacity: 1; transform: scale(1.06); }
+.st-side.none { visibility: hidden; }
+.st-go:focus-visible, .st-side:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .st-photo { z-index: 5; }
 .st-photo-actions { flex-wrap: wrap; justify-content: center; }
+/* With the album bar over it, the open photo shrinks to leave it room, however tall the photo. */
+.street.nav-album .st-photo { padding-top: calc(16px + env(safe-area-inset-top, 0px)); padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+.street.nav-album .st-photo img, .street.nav-album .st-photo video { max-height: calc(100dvh - 290px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
 .street.st-intro .st-album { opacity: 0.6; }
+.street:has(.st-photo:not([hidden])) .st-strip { visibility: hidden; }
 @media (max-width: 760px) {
-  .st-album { bottom: calc(190px + env(safe-area-inset-bottom, 0px)); }
-  .st-album .st-btn { padding: 10px 14px; }
+  .st-go { width: 60px; height: 60px; } .st-go svg { width: 28px; height: 28px; }
+  .st-side { width: 52px; height: 52px; }
   .st-prompt { bottom: calc(300px + env(safe-area-inset-bottom, 0px)); }
 }
+@media (prefers-reduced-motion: reduce) { .st-go { animation: none; } }
 
 /* Navigation modes */
 .street.nav-album .st-joy, .street.nav-album .st-radar, .street.nav-album .st-help, .street.nav-album .st-prompt { display: none !important; }
 .st-strip {
-  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(150px + env(safe-area-inset-bottom, 0px));
   display: flex; gap: 6px; max-width: min(760px, calc(100vw - 32px)); overflow-x: auto; padding: 6px;
   background: rgba(10, 14, 22, 0.6); border-radius: 12px; scrollbar-width: none; z-index: 3;
 }
@@ -382,8 +414,7 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
 .st-choice span { color: var(--muted); font-size: 0.86rem; }
 @media (max-width: 760px) {
   .st-strip { bottom: calc(250px + env(safe-area-inset-bottom, 0px)); }
-  .street.nav-album .st-album { bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
-  .street.nav-album .st-strip { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+  .street.nav-album .st-strip { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* Character picker */
@@ -441,7 +472,6 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
   .st-joy { width: 116px; height: 116px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
   .st-radar { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
   .st-map { width: 116px; height: 116px; }
-  .st-album { bottom: calc(184px + env(safe-area-inset-bottom, 0px)); }
   .st-strip { bottom: calc(246px + env(safe-area-inset-bottom, 0px)); }
   .st-prompt { bottom: calc(316px + env(safe-area-inset-bottom, 0px)); }
 }
@@ -464,11 +494,9 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
   .st-joy { width: 96px; height: 96px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .st-map { width: 96px; height: 96px; }
   .st-radar { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
-  .st-album { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .st-strip { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
   .st-prompt { bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
   .st-toast, .st-types { top: calc(64px + env(safe-area-inset-top, 0px)); }
-  .street.nav-album .st-album { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .street.nav-album .st-strip { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
   .st-help { display: none; } /* shown once as a toast instead, as in portrait */
   body.locating .panel, body.touring .panel { transform: translateX(110%); }
@@ -489,4 +517,23 @@ body.in-street .panel, body.in-street .brand, body.in-street .credit, body.in-st
   .st-place span { overflow: hidden; text-overflow: ellipsis; }
   .st-toast, .st-types { top: calc(58px + env(safe-area-inset-top, 0px)); }
   .st-avatar { top: calc(58px + env(safe-area-inset-top, 0px)); }
+}
+
+/* Album mode: the open photo always fits between the top buttons (kept above it, so the globe
+   and mode buttons stay usable) and the next circle, on every screen. */
+.street.nav-album .st-top { z-index: 6; }
+.street.nav-album .st-photo { padding-top: calc(64px + env(safe-area-inset-top, 0px)); }
+.street.nav-album .st-photo img, .street.nav-album .st-photo video { max-height: calc(100dvh - 354px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 760px) {
+  /* Two rows of top bar on a phone held upright. */
+  .street.nav-album .st-photo { padding-top: calc(112px + env(safe-area-inset-top, 0px)); padding-left: 12px; padding-right: 12px; }
+  .street.nav-album .st-photo img, .street.nav-album .st-photo video { max-height: calc(100dvh - 402px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Held sideways there is no height to spare: the circle goes beside the photo. */
+  .st-album { left: auto; right: calc(12px + env(safe-area-inset-right, 0px)); top: 50%; bottom: auto; transform: translateY(-50%); flex-direction: column; gap: 10px; }
+  .street.nav-album .st-photo { padding: calc(56px + env(safe-area-inset-top, 0px)) calc(100px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) 12px; gap: 8px; }
+  .street.nav-album .st-photo img, .street.nav-album .st-photo video { max-height: calc(100dvh - 190px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+  .st-go { width: 54px; height: 54px; } .st-go svg { width: 26px; height: 26px; }
+  .st-side { width: 46px; height: 46px; }
 }

@@ -10,6 +10,8 @@ import { peopleFrom } from './figures.js';
 import { depthOf } from './depth.js';
 import { buildCity } from './buildings.js';
 import { dressStreet } from './dressing.js';
+import { annotateBuildings } from './labels.js';
+import { buildSigns } from './signs.js';
 import { makeCharacter, dressCharacter, animateCharacter, loadAvatar, saveAvatar, mountAvatarPanel } from './character.js';
 import { TYPES, scoreMap, scorePhotos, decide } from './placetype.js';
 import { generated } from './osm.js';
@@ -246,7 +248,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     </div>
     <div class="st-types" hidden></div>
     <div class="st-prompt" hidden></div>
-    <div class="st-radar"><div class="st-count" hidden></div><canvas class="st-map"></canvas><div class="st-map-hint">הקישו על מקום במפה כדי לקפוץ אליו</div></div>
+    <div class="st-radar"><div class="st-count" hidden></div><canvas class="st-map"></canvas><div class="st-map-hint">הקישו על כוכב של תמונה כדי לקפוץ אליה</div></div>
     <div class="st-toast" hidden></div>
     <div class="st-status" hidden></div>
     <div class="st-title"><b></b><span></span></div>
@@ -260,9 +262,16 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
         <p>אפשר להחליף בכל רגע מהכפתור למעלה.</p>
       </div>
     </div>
-    <div class="st-album"><button class="st-btn" data-act="prev" type="button">‹ הקודם</button><span class="st-album-count"></span><button class="st-btn gold" data-act="next" type="button">הבא ›</button></div>
+    <div class="st-album">
+      <button class="st-side" data-act="prev" type="button" aria-label="התמונה הקודמת"><img alt="" hidden><span></span></button>
+      <div class="st-album-mid">
+        <button class="st-go" data-act="next" type="button" aria-label="התמונה הבאה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="st-album-count"></span>
+      </div>
+      <button class="st-side" data-act="next" type="button" aria-label="התמונה הבאה"><img alt="" hidden><span></span></button>
+    </div>
     <div class="st-joy" ${isTouch ? '' : 'hidden'}><div class="st-knob"></div></div>
-    <div class="st-photo" hidden><figure><img alt=""><video controls playsinline hidden></video><figcaption><b></b><span></span></figcaption></figure><div class="st-photo-actions"><button class="st-btn" data-act="prev" type="button">‹</button><button class="st-btn" data-act="enter-photo">🔮 היכנסו לתמונה</button><button class="st-btn" data-act="close-photo">✕ סגור</button><button class="st-btn gold st-next-photo" data-act="next" type="button">הבא ›</button></div></div>
+    <div class="st-photo" hidden><figure><img alt=""><video controls playsinline hidden></video><figcaption><b></b><span></span></figcaption></figure><div class="st-photo-actions"><button class="st-btn" data-act="enter-photo">🔮 היכנסו לתמונה</button><button class="st-btn" data-act="close-photo">✕ סגור</button></div></div>
     <div class="st-avatar" hidden></div>
 `;
   const $ = (s) => root.querySelector(s);
@@ -382,6 +391,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
 
   // Buildings: extruded footprints, coloured per building, merged into one mesh.
   const solids = area.buildings.map((b) => ({ ...b, box: bbox(b.pts) }));
+  // What each building is (house, office, school, synagogue…), its number and its street.
+  annotateBuildings(solids, { numbers: area.numbers, pois: area.pois, streets: area.streets });
   // The street nearest to the photo spot: photos and the visitor stand there, facing the venue.
   let road = null;
   for (const r of area.roads) {
@@ -447,12 +458,19 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     nearbyHit(x, z, r, (b) => { if ((inPoly(x, z, b.pts) || closestOnPoly(x, z, b.pts).d < r) && (b.top ?? b.h) > h) h = b.top ?? b.h; return false; });
     return h;
   };
-  const solidNear = (x, z, r) => inSea(x, z) || nearbyHit(x, z, r, (b) => inPoly(x, z, b.pts) || (r > 0 && closestOnPoly(x, z, b.pts).d < r));
+  let poles = []; // street-sign poles, added once the signs are up
+  const solidNear = (x, z, r) => inSea(x, z) || nearbyHit(x, z, r, (b) => inPoly(x, z, b.pts) || (r > 0 && closestOnPoly(x, z, b.pts).d < r))
+    || poles.some((p) => Math.abs(x - p.x) < r + 0.2 && Math.abs(z - p.z) < r + 0.2 && Math.hypot(x - p.x, z - p.z) < r + 0.2);
 
   // A named place inside the venue (from the map's points of interest) names the venue.
-  if (venue && !venue.name) venue.name = (area.pois || []).find((p) => p.name && inPoly(p.x, p.z, venue.pts))?.name || null;
+  // (Not a shop or café inside it: the hall's name, not the kiosk's.)
+  if (venue && !venue.name) venue.name = (area.pois || []).find((p) => p.name && p.kind !== 'shop' && inPoly(p.x, p.z, venue.pts))?.name || null;
 
   markDraped(street, () => buildCity(street, { solids, venue, walls: T.walls, night, shadows: renderer.shadowMap.enabled, ground: H }));
+  // House numbers, name boards on public buildings and street-name signs (after the buildings,
+  // which set each one's floor height).
+  // Their poles then count as solid: the visitor walks round them, and trees and cars go elsewhere.
+  poles = markDraped(street, () => buildSigns(street, { solids, venue, streets: area.streets, roads: area.roads, ground: H, night, blocked: (x, z) => solidNear(x, z, 0.8) })).poles;
   await progress('סוללים מדרכות ומחנים מכוניות', 0.7);
 
   // Door on the venue wall facing the street, and the outward direction from it.
@@ -945,7 +963,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   street.add(chevrons);
   const drawMap = makeMinimap($('.st-map'), { radius: R, buildings: solids, roads: area.roads, night, ground: H, relief: terrain.relief });
   let route = null, routeAt = -1, routeFrom = new THREE.Vector3(1e9, 0, 0);
-  // Tap the radar to open it large; tap a place on the large map to jump there.
+  // Tap the radar to open it large; tap a photo's star (or the door) on it to jump there.
   let mapBig = false;
   const setMapBig = (on) => { mapBig = on; $('.st-radar').classList.toggle('big', on); };
   const jumpTo = (tx, tz) => {
@@ -971,7 +989,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     if (mode !== 'street' || fading) return;
     if (!mapBig) { setMapBig(true); return; }
     const p = drawMap.pick(e.clientX, e.clientY);
-    if (!p) return;
+    if (!p) { showToast('הקישו על אחד הכוכבים — אפשר לקפוץ רק לתמונות של המקום', 2500); return; }
     setMapBig(false);
     jumpTo(p.x, p.z);
   });
@@ -1090,10 +1108,12 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
       if (e.code === 'KeyM' && mode === 'street') { setMapBig(!mapBig); return; }
       if (e.code === 'KeyE' && near) { openPhoto(near); return; }
       if (e.code === 'KeyQ' && near && mode !== 'photo') { enterPhoto(near); return; }
-      if (e.code === 'Space' || e.code === 'PageDown') { e.preventDefault(); albumStep(1); return; }
-      if (viewing && e.code === 'ArrowLeft') { e.preventDefault(); albumStep(1); return; }
-      if (viewing && e.code === 'ArrowRight') { e.preventDefault(); albumStep(-1); return; }
-      if (e.code === 'Backspace' || e.code === 'PageUp') { e.preventDefault(); albumStep(-1); return; }
+      // Next / previous belong to album mode only; game mode has no "next".
+      const albumNav = root.classList.contains('nav-album');
+      if (albumNav && (e.code === 'Space' || e.code === 'PageDown')) { e.preventDefault(); albumStep(1); return; }
+      if (albumNav && viewing && e.code === 'ArrowLeft') { e.preventDefault(); albumStep(1); return; }
+      if (albumNav && viewing && e.code === 'ArrowRight') { e.preventDefault(); albumStep(-1); return; }
+      if (albumNav && (e.code === 'Backspace' || e.code === 'PageUp')) { e.preventDefault(); albumStep(-1); return; }
       keys.add(e.code);
     } else keys.delete(e.code);
   };
@@ -1401,9 +1421,22 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     root.querySelectorAll('.st-thumb').forEach((t, i) => t.classList.toggle('on', i === stopIdx));
     root.querySelector('.st-thumb.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     const last = stopIdx >= stops.length - 1;
-    const label = !last ? 'הבא ›' : neighbors.next ? `${neighbors.next.label} ›` : 'סוף האלבום';
-    root.querySelectorAll('[data-act="next"]').forEach((b) => { b.textContent = label; b.disabled = last && !neighbors.next; });
-    root.querySelectorAll('[data-act="prev"]').forEach((b) => { b.disabled = stopIdx <= 0 && !neighbors.prev; });
+    // The photos either side of the big "next" circle; past the ends, the next or previous place.
+    const side = (b, stop, nb) => {
+      const im = b.querySelector('img'), tag = b.querySelector('span');
+      im.hidden = !stop;
+      if (stop) { im.src = stop.photo.thumb; tag.textContent = stop.photo.video ? '▶' : ''; }
+      else tag.textContent = nb ? `✈️ ${nb.label}` : '';
+      b.classList.toggle('place', !stop && !!nb);
+      b.classList.toggle('none', !stop && !nb);
+      b.disabled = !stop && !nb;
+    };
+    const [prevSide, nextSide] = root.querySelectorAll('.st-side');
+    side(prevSide, stops[stopIdx - 1], neighbors.prev);
+    side(nextSide, stops[stopIdx + 1], neighbors.next);
+    const go = $('.st-go');
+    go.disabled = last && !neighbors.next;
+    go.title = !last ? 'הבא' : neighbors.next ? neighbors.next.label : 'סוף האלבום';
   };
   // Navigation mode: 'album' (photos one after another, no walking HUD) or 'game' (walk and explore).
   const NAV_KEY = 'livealbum.nav';
@@ -1445,7 +1478,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
       if (!sw) return;
       const dx = e.clientX - sw.x, dy = e.clientY - sw.y, quick = performance.now() - sw.t < 700;
       sw = null;
-      if (quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) albumStep(dx > 0 ? 1 : -1);
+      if (root.classList.contains('nav-album') && quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) albumStep(dx > 0 ? 1 : -1);
     });
     fig.style.touchAction = 'pan-y';
   }
