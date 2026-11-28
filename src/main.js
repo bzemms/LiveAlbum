@@ -200,6 +200,15 @@ function open(i, { fly = false } = {}) {
   $('viewer-place').textContent = p.place || (p.lat == null ? 'ללא מיקום' : p.name);
   $('viewer-date').textContent = p.date ? dateFmt.format(p.date) : '';
   $('v-count').textContent = `${i + 1} / ${state.photos.length}`;
+  const thumb = (id, q) => {
+    const b = $(id);
+    b.classList.toggle('none', !q);
+    b.tabIndex = q ? 0 : -1;
+    if (q) b.querySelector('img').src = q.thumb || q.full;
+  };
+  thumb('v-prev', state.photos[i - 1]);
+  thumb('v-next-thumb', state.photos[i + 1]);
+  $('v-next').disabled = i >= state.photos.length - 1;
   $('v-locate').textContent = p.lat == null ? '📍 הוסף מיקום' : '📍 שנה מיקום';
   $('v-street').hidden = p.lat == null;
   $('viewer').hidden = false;
@@ -366,6 +375,7 @@ globe.onGlobeClick(({ lat, lng }) => {
   if (!$('locator').hidden) applyLocation(lat, lng, null);
 });
 $('v-next').addEventListener('click', () => { stopTour(); open(Math.min(state.photos.length - 1, state.current + 1), { fly: true }); });
+$('v-next-thumb').addEventListener('click', () => $('v-next').click());
 $('v-prev').addEventListener('click', () => { stopTour(); open(Math.max(0, state.current - 1), { fly: true }); });
 window.addEventListener('keydown', (e) => {
   if (!$('locator').hidden) { if (e.key === 'Escape') $('loc-cancel').click(); return; }
