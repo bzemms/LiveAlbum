@@ -162,6 +162,8 @@ body.locating #globe { cursor: crosshair; }
 .v-thumb:hover { opacity: 1; transform: scale(1.06); }
 .v-thumb.none { visibility: hidden; }
 .v-go:focus-visible, .v-thumb:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+/* The journey moves on by itself, so it needs no next button. */
+body.touring .v-nav { display: none; }
 .v-tools { flex: none; display: flex; justify-content: center; align-items: center; gap: 10px; }
 .v-tools .icon-btn { background: var(--glass); backdrop-filter: blur(8px); }
 @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
