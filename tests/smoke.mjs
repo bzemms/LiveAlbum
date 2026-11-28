@@ -67,6 +67,40 @@ try {
   if (Math.hypot(after[0] - before[0], after[2] - before[2]) < 0.5) errors.push('the character did not move');
   await page.screenshot({ path: out + 'walk.png' });
 
+  step('game mode has no next button');
+  if (await page.locator('.st-album').isVisible()) errors.push('the album next button shows in game mode');
+  if (await page.locator('.st-photo-actions [data-act="next"]').count()) errors.push('the open photo has a next button in game mode');
+  const p0 = await page.evaluate(() => window.__street.debug.player.position.toArray());
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(1500);
+  const p1 = await page.evaluate(() => window.__street.debug.player.position.toArray());
+  if (Math.hypot(p1[0] - p0[0], p1[2] - p0[2]) > 0.5 || await page.locator('.st-photo').isVisible()) errors.push('Space jumped to the next photo in game mode');
+
+  step('album mode: next circle, neighbours beside it, always on screen');
+  await page.click('[data-act="nav-mode"]');
+  await page.waitForSelector('.st-photo:not([hidden])', { timeout: 20000 });
+  await page.waitForTimeout(800);
+  // Make the open photo very tall: the circle must stay on screen and not be covered.
+  await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 400; c.height = 2000;
+    const g = c.getContext('2d'); g.fillStyle = '#4a7'; g.fillRect(0, 0, 400, 2000);
+    document.querySelector('.st-photo img').src = c.toDataURL();
+  });
+  await page.waitForTimeout(500);
+  const box = await page.locator('.st-go').boundingBox();
+  const vh = page.viewportSize().height;
+  if (!box || box.y < 0 || box.y + box.height > vh) errors.push('the next circle is off screen with a tall photo open');
+  const onTop = await page.evaluate(() => { const r = document.querySelector('.st-go').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.st-go'); });
+  if (!onTop) errors.push('the next circle is covered');
+  const imgBottom = await page.evaluate(() => document.querySelector('.st-photo-actions').getBoundingClientRect().bottom);
+  if (imgBottom > box.y) errors.push('the open photo runs under the next circle');
+  // The first sample place has one photo: nothing before it, and the next place after it.
+  const sides = await page.$$eval('.st-side', (b) => b.map((x) => x.className));
+  if (!/\bnone\b/.test(sides[0]) || !/\bplace\b/.test(sides[1])) errors.push(`wrong photos either side of the circle: ${sides}`);
+  await page.screenshot({ path: out + 'album.png' });
+  await page.click('[data-act="close-photo"]');
+  await page.click('[data-act="nav-mode"]');
+
   step('back to the globe');
   await page.click('[data-act="exit"]');
   await page.waitForFunction(() => document.getElementById('street').hidden, null, { timeout: 10000 });

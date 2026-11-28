@@ -247,7 +247,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     </div>
     <div class="st-types" hidden></div>
     <div class="st-prompt" hidden></div>
-    <div class="st-radar"><div class="st-count" hidden></div><canvas class="st-map"></canvas><div class="st-map-hint">הקישו על מקום במפה כדי לקפוץ אליו</div></div>
+    <div class="st-radar"><div class="st-count" hidden></div><canvas class="st-map"></canvas><div class="st-map-hint">הקישו על כוכב של תמונה כדי לקפוץ אליה</div></div>
     <div class="st-toast" hidden></div>
     <div class="st-status" hidden></div>
     <div class="st-title"><b></b><span></span></div>
@@ -261,9 +261,16 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
         <p>אפשר להחליף בכל רגע מהכפתור למעלה.</p>
       </div>
     </div>
-    <div class="st-album"><button class="st-btn" data-act="prev" type="button">‹ הקודם</button><span class="st-album-count"></span><button class="st-btn gold" data-act="next" type="button">הבא ›</button></div>
+    <div class="st-album">
+      <button class="st-side" data-act="prev" type="button" aria-label="התמונה הקודמת"><img alt="" hidden><span></span></button>
+      <div class="st-album-mid">
+        <button class="st-go" data-act="next" type="button" aria-label="התמונה הבאה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <span class="st-album-count"></span>
+      </div>
+      <button class="st-side" data-act="next" type="button" aria-label="התמונה הבאה"><img alt="" hidden><span></span></button>
+    </div>
     <div class="st-joy" ${isTouch ? '' : 'hidden'}><div class="st-knob"></div></div>
-    <div class="st-photo" hidden><figure><img alt=""><video controls playsinline hidden></video><figcaption><b></b><span></span></figcaption></figure><div class="st-photo-actions"><button class="st-btn" data-act="prev" type="button">‹</button><button class="st-btn" data-act="enter-photo">🔮 היכנסו לתמונה</button><button class="st-btn" data-act="close-photo">✕ סגור</button><button class="st-btn gold st-next-photo" data-act="next" type="button">הבא ›</button></div></div>
+    <div class="st-photo" hidden><figure><img alt=""><video controls playsinline hidden></video><figcaption><b></b><span></span></figcaption></figure><div class="st-photo-actions"><button class="st-btn" data-act="enter-photo">🔮 היכנסו לתמונה</button><button class="st-btn" data-act="close-photo">✕ סגור</button></div></div>
     <div class="st-avatar" hidden></div>
 `;
   const $ = (s) => root.querySelector(s);
@@ -955,7 +962,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
   street.add(chevrons);
   const drawMap = makeMinimap($('.st-map'), { radius: R, buildings: solids, roads: area.roads, night, ground: H, relief: terrain.relief });
   let route = null, routeAt = -1, routeFrom = new THREE.Vector3(1e9, 0, 0);
-  // Tap the radar to open it large; tap a place on the large map to jump there.
+  // Tap the radar to open it large; tap a photo's star (or the door) on it to jump there.
   let mapBig = false;
   const setMapBig = (on) => { mapBig = on; $('.st-radar').classList.toggle('big', on); };
   const jumpTo = (tx, tz) => {
@@ -981,7 +988,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     if (mode !== 'street' || fading) return;
     if (!mapBig) { setMapBig(true); return; }
     const p = drawMap.pick(e.clientX, e.clientY);
-    if (!p) return;
+    if (!p) { showToast('הקישו על אחד הכוכבים — אפשר לקפוץ רק לתמונות של המקום', 2500); return; }
     setMapBig(false);
     jumpTo(p.x, p.z);
   });
@@ -1100,10 +1107,12 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
       if (e.code === 'KeyM' && mode === 'street') { setMapBig(!mapBig); return; }
       if (e.code === 'KeyE' && near) { openPhoto(near); return; }
       if (e.code === 'KeyQ' && near && mode !== 'photo') { enterPhoto(near); return; }
-      if (e.code === 'Space' || e.code === 'PageDown') { e.preventDefault(); albumStep(1); return; }
-      if (viewing && e.code === 'ArrowLeft') { e.preventDefault(); albumStep(1); return; }
-      if (viewing && e.code === 'ArrowRight') { e.preventDefault(); albumStep(-1); return; }
-      if (e.code === 'Backspace' || e.code === 'PageUp') { e.preventDefault(); albumStep(-1); return; }
+      // Next / previous belong to album mode only; game mode has no "next".
+      const albumNav = root.classList.contains('nav-album');
+      if (albumNav && (e.code === 'Space' || e.code === 'PageDown')) { e.preventDefault(); albumStep(1); return; }
+      if (albumNav && viewing && e.code === 'ArrowLeft') { e.preventDefault(); albumStep(1); return; }
+      if (albumNav && viewing && e.code === 'ArrowRight') { e.preventDefault(); albumStep(-1); return; }
+      if (albumNav && (e.code === 'Backspace' || e.code === 'PageUp')) { e.preventDefault(); albumStep(-1); return; }
       keys.add(e.code);
     } else keys.delete(e.code);
   };
@@ -1403,9 +1412,22 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     root.querySelectorAll('.st-thumb').forEach((t, i) => t.classList.toggle('on', i === stopIdx));
     root.querySelector('.st-thumb.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     const last = stopIdx >= stops.length - 1;
-    const label = !last ? 'הבא ›' : neighbors.next ? `${neighbors.next.label} ›` : 'סוף האלבום';
-    root.querySelectorAll('[data-act="next"]').forEach((b) => { b.textContent = label; b.disabled = last && !neighbors.next; });
-    root.querySelectorAll('[data-act="prev"]').forEach((b) => { b.disabled = stopIdx <= 0 && !neighbors.prev; });
+    // The photos either side of the big "next" circle; past the ends, the next or previous place.
+    const side = (b, stop, nb) => {
+      const im = b.querySelector('img'), tag = b.querySelector('span');
+      im.hidden = !stop;
+      if (stop) { im.src = stop.photo.thumb; tag.textContent = stop.photo.video ? '▶' : ''; }
+      else tag.textContent = nb ? `✈️ ${nb.label}` : '';
+      b.classList.toggle('place', !stop && !!nb);
+      b.classList.toggle('none', !stop && !nb);
+      b.disabled = !stop && !nb;
+    };
+    const [prevSide, nextSide] = root.querySelectorAll('.st-side');
+    side(prevSide, stops[stopIdx - 1], neighbors.prev);
+    side(nextSide, stops[stopIdx + 1], neighbors.next);
+    const go = $('.st-go');
+    go.disabled = last && !neighbors.next;
+    go.title = !last ? 'הבא' : neighbors.next ? neighbors.next.label : 'סוף האלבום';
   };
   // Navigation mode: 'album' (photos one after another, no walking HUD) or 'game' (walk and explore).
   const NAV_KEY = 'livealbum.nav';
@@ -1447,7 +1469,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
       if (!sw) return;
       const dx = e.clientX - sw.x, dy = e.clientY - sw.y, quick = performance.now() - sw.t < 700;
       sw = null;
-      if (quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) albumStep(dx > 0 ? 1 : -1);
+      if (root.classList.contains('nav-album') && quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) albumStep(dx > 0 ? 1 : -1);
     });
     fig.style.touchAction = 'pan-y';
   }
