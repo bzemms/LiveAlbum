@@ -1,7 +1,10 @@
 // Map data for the street scene: building footprints and roads around a point,
 // from OpenStreetMap (Overpass API), in local metres. x = east, z = south.
+// Buildings also carry their kind (house, office, school, synagogue…), house number and street.
 // When the map service can't be reached, a generated neighbourhood stands in so the
 // scene always opens.
+
+import { kindOfTags } from './labels.js';
 
 const ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
@@ -40,7 +43,7 @@ function heightOf(tags, rand) {
 }
 
 async function query(lat, lng, radius) {
-  const q = `[out:json][timeout:25];(way["building"](around:${radius},${lat},${lng});way["highway"](around:${radius},${lat},${lng}););out geom;`;
+  const q = `[out:json][timeout:25];(way["building"](around:${radius},${lat},${lng});way["highway"](around:${radius},${lat},${lng});node["addr:housenumber"](around:${radius},${lat},${lng});node["amenity"](around:${radius},${lat},${lng}););out geom;`;
   let lastErr;
   for (const url of ENDPOINTS) {
     const ctl = new AbortController();
@@ -64,19 +67,32 @@ export function fromElements(elements, lat, lng) {
   const proj = projector(lat, lng);
   const buildings = [];
   const roads = [];
+  const numbers = [], pois = [];
   for (const el of elements) {
+    if (el.type === 'node' && Number.isFinite(el.lat) && el.tags) {
+      // Address points and amenities (a synagogue drawn as a point inside its building).
+      const [x, z] = proj(el.lat, el.lon);
+      if (el.tags['addr:housenumber']) numbers.push({ x, z, number: String(el.tags['addr:housenumber']) });
+      const kind = kindOfTags(el.tags);
+      if (kind) pois.push({ x, z, name: el.tags['name:he'] || el.tags.name || '', kind });
+      continue;
+    }
     if (el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 2) continue;
     const pts = el.geometry.map((g) => proj(g.lat, g.lon));
     const tags = el.tags || {};
     if (tags.building && pts.length >= 4) {
       if (tags.building === 'roof' || tags.location === 'underground') continue;
       const ring = pts.slice(0, -1); // closed way repeats the first point
-      buildings.push({ id: el.id, pts: ring, h: heightOf(tags, rng(el.id)), name: tags.name || null });
+      buildings.push({
+        id: el.id, pts: ring, h: heightOf(tags, rng(el.id)), name: tags['name:he'] || tags.name || null,
+        kind: kindOfTags(tags), number: tags['addr:housenumber'] || null, street: tags['addr:street'] || null,
+      });
     } else if (tags.highway && ROAD_WIDTH[tags.highway]) {
-      roads.push({ pts, width: ROAD_WIDTH[tags.highway], foot: FOOT.has(tags.highway), name: tags.name || null });
+      roads.push({ pts, width: ROAD_WIDTH[tags.highway], foot: FOOT.has(tags.highway), name: tags['name:he'] || tags.name || null });
     }
   }
-  return { buildings, roads, water: [], parks: [], sand: [], pois: [], source: 'osm' };
+  const streets = roads.filter((r) => r.name);
+  return { buildings, roads, water: [], parks: [], sand: [], pois, numbers, streets, source: 'osm' };
 }
 
 /** A believable block grid, used when the map service is unreachable or the area is unmapped. */

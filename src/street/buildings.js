@@ -3,6 +3,7 @@
 // Every texture is drawn on a canvas, so nothing extra is downloaded.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { KINDS } from './labels.js';
 
 const BAY = 3; // metres per window column
 const FLOOR = 3.1; // metres per storey
@@ -207,7 +208,10 @@ export function buildCity(scene, { solids, venue, walls, night, shadows, ground 
     const base = col.clone();
     const bottom = base.clone().multiplyScalar(0.8); // a touch of ground occlusion
     const shopCol = base.clone().lerp(white, 0.55);
-    const hasShops = b !== venue && b.h >= 8 && rand() < 0.65;
+    // Shop fronts where the map says there are shops, never on homes or public buildings, and on
+    // most other taller buildings (the map rarely says what a building is).
+    const kind = KINDS[b.kind] || {};
+    const hasShops = b !== venue && (kind.shops ? b.h >= 4.5 : !kind.home && !kind.public && b.h >= 8 && rand() < 0.65);
     const g0 = hasShops ? SHOP_H : 0;
     // On a slope the floor sits at the highest ground under the footprint and the walls reach
     // down to the lowest, like a building cut into a hillside. b.base/b.top are absolute heights.

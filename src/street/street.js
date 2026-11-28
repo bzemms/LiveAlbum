@@ -10,6 +10,8 @@ import { peopleFrom } from './figures.js';
 import { depthOf } from './depth.js';
 import { buildCity } from './buildings.js';
 import { dressStreet } from './dressing.js';
+import { annotateBuildings } from './labels.js';
+import { buildSigns } from './signs.js';
 import { makeCharacter, dressCharacter, animateCharacter, loadAvatar, saveAvatar, mountAvatarPanel } from './character.js';
 import { TYPES, scoreMap, scorePhotos, decide } from './placetype.js';
 import { generated } from './osm.js';
@@ -381,6 +383,8 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
 
   // Buildings: extruded footprints, coloured per building, merged into one mesh.
   const solids = area.buildings.map((b) => ({ ...b, box: bbox(b.pts) }));
+  // What each building is (house, office, school, synagogue…), its number and its street.
+  annotateBuildings(solids, { numbers: area.numbers, pois: area.pois, streets: area.streets });
   // The street nearest to the photo spot: photos and the visitor stand there, facing the venue.
   let road = null;
   for (const r of area.roads) {
@@ -446,12 +450,19 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     nearbyHit(x, z, r, (b) => { if ((inPoly(x, z, b.pts) || closestOnPoly(x, z, b.pts).d < r) && (b.top ?? b.h) > h) h = b.top ?? b.h; return false; });
     return h;
   };
-  const solidNear = (x, z, r) => inSea(x, z) || nearbyHit(x, z, r, (b) => inPoly(x, z, b.pts) || (r > 0 && closestOnPoly(x, z, b.pts).d < r));
+  let poles = []; // street-sign poles, added once the signs are up
+  const solidNear = (x, z, r) => inSea(x, z) || nearbyHit(x, z, r, (b) => inPoly(x, z, b.pts) || (r > 0 && closestOnPoly(x, z, b.pts).d < r))
+    || poles.some((p) => Math.abs(x - p.x) < r + 0.2 && Math.abs(z - p.z) < r + 0.2 && Math.hypot(x - p.x, z - p.z) < r + 0.2);
 
   // A named place inside the venue (from the map's points of interest) names the venue.
-  if (venue && !venue.name) venue.name = (area.pois || []).find((p) => p.name && inPoly(p.x, p.z, venue.pts))?.name || null;
+  // (Not a shop or café inside it: the hall's name, not the kiosk's.)
+  if (venue && !venue.name) venue.name = (area.pois || []).find((p) => p.name && p.kind !== 'shop' && inPoly(p.x, p.z, venue.pts))?.name || null;
 
   markDraped(street, () => buildCity(street, { solids, venue, walls: T.walls, night, shadows: renderer.shadowMap.enabled, ground: H }));
+  // House numbers, name boards on public buildings and street-name signs (after the buildings,
+  // which set each one's floor height).
+  // Their poles then count as solid: the visitor walks round them, and trees and cars go elsewhere.
+  poles = markDraped(street, () => buildSigns(street, { solids, venue, streets: area.streets, roads: area.roads, ground: H, night, blocked: (x, z) => solidNear(x, z, 0.8) })).poles;
   await progress('סוללים מדרכות ומחנים מכוניות', 0.7);
 
   // Door on the venue wall facing the street, and the outward direction from it.
