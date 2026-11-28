@@ -22,19 +22,39 @@ function inside(x, z, pts) {
   return c;
 }
 
+// Distance from the spot (0, 0) to a ring's outline (0 when the spot is inside it).
+function distTo(ring) {
+  if (inside(0, 0, ring)) return 0;
+  let d = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+    const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * ex + az * ez) / l2)) : 0;
+    d = Math.min(d, Math.hypot(ax + ex * t, az + ez * t));
+  }
+  return d;
+}
+// 1 within `full` metres, fading to 0 at `zero` metres.
+const fade = (d, full, zero) => Math.max(0, Math.min(1, (zero - d) / (zero - full)));
+
 export function scoreMap(area) {
   const s = { event: 0, city: 0, beach: 0, nature: 0, home: 0, restaurant: 0 };
   const bNear = area.buildings.filter((b) => near(b.pts, 120)).length;
-  const water = (area.water || []).some((r) => near(r, 180) || inside(0, 0, r));
-  const sand = (area.sand || []).some((r) => near(r, 120) || inside(0, 0, r));
+  const bClose = area.buildings.filter((b) => distTo(b.pts) < 25).length;
+  const minD = (rings) => (rings || []).reduce((m, r) => Math.min(m, distTo(r)), Infinity);
+  const sandD = minD(area.sand), waterD = minD(area.water);
   const green = (area.parks || []).some((r) => inside(0, 0, r) || near(r, 40));
   const wild = (area.wild || []).some((r) => near(r, 200));
-  if (sand) s.beach += 3;
-  if (water) s.beach += sand ? 1.5 : 1;
+  // The beach counts when the spot is on the sand or right by it. A street a block or two back
+  // from the sea (Tel Aviv's HaYarkon, say) is still the city, however close the shore is.
+  let beach = 3 * fade(sandD, 25, 90) + 1.5 * fade(waterD, 40, 160) * (sandD < 90 ? 1 : 0.6);
+  if (sandD > 15 && bClose >= 3) beach *= 0.5; // standing among buildings, not on the sand
+  s.beach += beach;
   if (green) s.nature += bNear < 10 ? 2.5 : 1;
   if (wild) s.nature += 2;
   if (bNear < 4) s.nature += 1.5; // hardly any buildings: countryside
-  if (bNear >= 15) s.city += 1.2;
+  // A dense street: many buildings around, several right next to the spot.
+  if (bNear >= 15) s.city += 1.2 + (bClose >= 3 ? 0.8 : 0) + Math.min(1, (bNear - 15) / 30);
   else if (bNear >= 5) s.city += 0.6;
   // Places at the spot itself. Each kind adds at most once, so a street of bars or a row of
   // hotels can't outweigh the beach in front of them.
