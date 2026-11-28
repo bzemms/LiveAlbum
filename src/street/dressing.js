@@ -84,7 +84,7 @@ function ribbon(list, pts, width, y, metres = 0) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
     const len = Math.hypot(bx - ax, bz - az);
     if (len < 0.1) continue;
-    const seg = new THREE.PlaneGeometry(len, width, Math.max(1, Math.ceil(len / 3)), 1);
+    const seg = new THREE.PlaneGeometry(len, width, Math.max(1, Math.ceil(len / 3)), Math.max(1, Math.ceil(width / 3)));
     seg.rotateX(-Math.PI / 2);
     seg.rotateY(-Math.atan2(bz - az, bx - ax));
     finish(seg, (ax + bx) / 2, (az + bz) / 2);

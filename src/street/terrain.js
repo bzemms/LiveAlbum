@@ -6,17 +6,22 @@
 const URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const Z = 15; // ~4.8 m per pixel at the equator, finer towards the poles
 
-const tileX = (lng) => ((lng + 180) / 360) * 2 ** Z;
-const tileY = (lat) => {
+export const tileX = (lng) => ((lng + 180) / 360) * 2 ** Z;
+export const tileY = (lat) => {
   const r = (lat * Math.PI) / 180;
   return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** Z;
 };
+
+/** Metres above sea level from a Terrarium pixel. */
+export const terrariumHeight = (r, g, b) => r * 256 + g + b / 256 - 32768;
+/** Tile column wrapped round the 180° meridian. */
+export const wrapX = (x) => ((x % 2 ** Z) + 2 ** Z) % 2 ** Z;
 
 async function tilePixels(x, y) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 7000);
   try {
-    const r = await fetch(URL(Z, x, y), { signal: ctl.signal });
+    const r = await fetch(URL(Z, wrapX(x), y), { signal: ctl.signal });
     if (!r.ok) throw new Error(`terrain ${r.status}`);
     const bmp = await createImageBitmap(await r.blob());
     const c = document.createElement('canvas');
@@ -42,8 +47,10 @@ async function fetchTerrain(lat, lng, half = 400, cell = 4) {
   const y0 = Math.floor(tileY(lat + dLat)), y1 = Math.floor(tileY(lat - dLat));
   const tiles = new Map();
   const jobs = [];
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) jobs.push(tilePixels(x, y).then((px) => tiles.set(`${x},${y}`, px)));
+  // A tile that fails leaves a hole, filled below, rather than flattening the whole place.
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) jobs.push(tilePixels(x, y).then((px) => tiles.set(`${x},${y}`, px), () => {}));
   await Promise.all(jobs);
+  if (!tiles.size) return FLAT;
 
   // Elevation at a fractional tile coordinate (bilinear between pixels).
   const raw = (tx, ty) => {
@@ -53,10 +60,10 @@ async function fetchTerrain(lat, lng, half = 400, cell = 4) {
       const t = tiles.get(`${Math.floor(gx / 256)},${Math.floor(gy / 256)}`);
       if (!t) return NaN;
       const i = ((((gy % 256) + 256) % 256) * 256 + (((gx % 256) + 256) % 256)) * 4;
-      return t[i] * 256 + t[i + 1] + t[i + 2] / 256 - 32768;
+      return terrariumHeight(t[i], t[i + 1], t[i + 2]);
     };
     const a = v(ix, iy), b = v(ix + 1, iy), c = v(ix, iy + 1), d = v(ix + 1, iy + 1);
-    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy; // NaN at a hole
   };
 
   // Sample onto the local grid (x east, z south), then smooth: the source is a few metres

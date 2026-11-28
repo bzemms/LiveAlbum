@@ -211,7 +211,13 @@ export function buildCity(scene, { solids, venue, walls, night, shadows, ground 
     const g0 = hasShops ? SHOP_H : 0;
     // On a slope the floor sits at the highest ground under the footprint and the walls reach
     // down to the lowest, like a building cut into a hillside. b.base/b.top are absolute heights.
-    const gh = pts.map(([x, z]) => ground(x, z));
+    // Sample along each wall too, not only at the corners, so a dip under a long wall is covered.
+    const gh = [];
+    pts.forEach(([ax, az], i) => {
+      const [bx, bz] = pts[(i + 1) % pts.length];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4));
+      for (let k = 0; k < n; k++) gh.push(ground(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n));
+    });
     const floor = Math.max(...gh), low = Math.min(...gh) - 0.4;
     b.base = floor;
     b.top = floor + b.h;

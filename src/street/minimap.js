@@ -21,7 +21,7 @@ export function makeMinimap(canvas, { radius, buildings, roads, night, ground = 
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
         const h = hgt[j * (n + 1) + i], hx = hgt[j * (n + 1) + i + 1], hz = hgt[(j + 1) * (n + 1) + i];
-        const shade = Math.max(-1, Math.min(1, ((h - hx) + (h - hz)) / m * 1.6)); // + facing NW
+        const shade = Math.max(-1, Math.min(1, ((hx - h) + (hz - h)) / m * 1.6)); // + facing the light (north-west)
         const contour = Math.floor(h / step) !== Math.floor(hx / step) || Math.floor(h / step) !== Math.floor(hz / step);
         const k = (j * n + i) * 4;
         if (contour) { img.data.set(night ? [120, 140, 190, 150] : [150, 120, 80, 120], k); continue; }

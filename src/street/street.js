@@ -50,17 +50,21 @@ function markDraped(scene, fn) {
 }
 // A flat ground shape (parks, water) cut into small triangles within `half` metres of the
 // centre and lifted onto the terrain, so it lies on slopes instead of cutting through them.
-function drapeFlat(geo, H, half, maxLen = 6) {
+function drapeFlat(geo, H, half) {
   const src = (geo.index ? geo.toNonIndexed() : geo).attributes.position;
   const out = [];
   const stack = [];
   for (let i = 0; i < src.count; i += 3) stack.push([0, 1, 2].map((k) => [src.getX(i + k), src.getY(i + k), src.getZ(i + k)]));
   const outside = (t) => t.every((p) => p[0] < -half) || t.every((p) => p[0] > half) || t.every((p) => p[2] < -half) || t.every((p) => p[2] > half);
-  while (stack.length && out.length < 600000) {
+  while (stack.length) {
     const t = stack.pop();
     if (outside(t)) continue;
     const d = [0, 1, 2].map((k) => Math.hypot(t[k][0] - t[(k + 1) % 3][0], t[k][2] - t[(k + 1) % 3][2]));
     const k = d.indexOf(Math.max(...d));
+    // Fine pieces near the visitor, coarser ones far off (under fog), so even a park or lake
+    // covering the whole area stays within a few tens of thousands of triangles.
+    const cx = (t[0][0] + t[1][0] + t[2][0]) / 3, cz = (t[0][2] + t[1][2] + t[2][2]) / 3;
+    const maxLen = Math.hypot(cx, cz) < 120 ? 6 : 16;
     if (d[k] > maxLen) {
       const a = t[k], b = t[(k + 1) % 3], c = t[(k + 2) % 3];
       const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
@@ -336,14 +340,17 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     seaGeo.rotateX(-Math.PI / 2);
     seaGeo.rotateY(-Math.atan2(seaDir.y, seaDir.x));
     const sea = new THREE.Mesh(seaGeo, new THREE.MeshLambertMaterial({ color: night ? 0x1d3a63 : 0x2f8fc9 }));
-    sea.position.set(seaDir.x * (seaEdge + 700), 0.04, seaDir.y * (seaEdge + 700));
+    // The sea lies level at the height of the ground along the shore (the terrain is relative
+    // to the photo spot, so sea level is wherever the shore is).
+    const shoreH = H(seaDir.x * seaEdge, seaDir.y * seaEdge);
+    sea.position.set(seaDir.x * (seaEdge + 700), shoreH + 0.04, seaDir.y * (seaEdge + 700));
     sea.userData.draped = true;
     street.add(sea);
     const foamGeo = new THREE.PlaneGeometry(1.6, 1400);
     foamGeo.rotateX(-Math.PI / 2);
     foamGeo.rotateY(-Math.atan2(seaDir.y, seaDir.x));
     const foam = new THREE.Mesh(foamGeo, new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.8 }));
-    foam.position.set(seaDir.x * seaEdge, 0.06, seaDir.y * seaEdge);
+    foam.position.set(seaDir.x * seaEdge, shoreH + 0.06, seaDir.y * seaEdge);
     foam.userData.draped = true;
     street.add(foam);
   }
@@ -688,13 +695,17 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
     });
     m.castShadow = true;
     street.add(m);
+    return m;
   };
   instanced(new THREE.CylinderGeometry(0.12, 0.16, 2.2, 6), new THREE.MeshLambertMaterial({ color: 0x6b4a2f }), treeSpots, 1.1, 0.4);
   instanced(new THREE.IcosahedronGeometry(1.5, 0), new THREE.MeshLambertMaterial({ color: night ? 0x2f5a3a : 0x6aa84f, flatShading: true }), treeSpots, 3.1, 0.4);
   // Tree pits: a dark square of soil around each trunk.
   const pit = new THREE.PlaneGeometry(1.3, 1.3);
   pit.rotateX(-Math.PI / 2);
-  instanced(pit, new THREE.MeshLambertMaterial({ color: night ? 0x3a3330 : 0x6b5a48, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }), treeSpots, 0.03);
+  {
+    const pits = instanced(pit, new THREE.MeshLambertMaterial({ color: night ? 0x3a3330 : 0x6b5a48, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }), treeSpots, 0.03);
+    if (pits) pits.userData.tilt = true;
+  }
   instanced(new THREE.CylinderGeometry(0.06, 0.09, 5, 6), new THREE.MeshLambertMaterial({ color: 0x30343b }), lampSpots, 2.5);
   instanced(new THREE.SphereGeometry(0.28, 10, 8), night ? new THREE.MeshBasicMaterial({ color: 0xffe2a8 }) : new THREE.MeshLambertMaterial({ color: 0xf4f1e6, emissive: 0x333028 }), lampSpots, 5.1);
 
@@ -876,7 +887,15 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit, onPro
       if (o.isInstancedMesh) {
         for (let i = 0; i < o.count; i++) {
           o.getMatrixAt(i, mtx);
-          mtx.elements[13] += H(mtx.elements[12], mtx.elements[14]);
+          const x = mtx.elements[12], z = mtx.elements[14];
+          if (o.userData.tilt) {
+            // Flat pieces (tree pits) lie along the slope instead of half sinking into it.
+            const nrm = new THREE.Vector3(H(x - 1, z) - H(x + 1, z), 2, H(x, z - 1) - H(x, z + 1)).normalize();
+            mtx.premultiply(new THREE.Matrix4().makeTranslation(-x, -mtx.elements[13], -z))
+              .premultiply(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), nrm)))
+              .premultiply(new THREE.Matrix4().makeTranslation(x, 0.03, z));
+          }
+          mtx.elements[13] += H(x, z);
           o.setMatrixAt(i, mtx);
         }
         o.instanceMatrix.needsUpdate = true;
