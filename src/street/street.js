@@ -177,7 +177,11 @@ function makeStandee(fig) {
 }
 
 // ---------- Main ----------
-export async function enterStreet({ root, photos, place, lat, lng, onExit }) {
+export const prefetchArea = (lat, lng) => loadArea(lat, lng).catch(() => {});
+
+export async function enterStreet({ root, photos, place, lat, lng, onExit, onProgress }) {
+  // Report a loading step, then give the browser a moment to paint it before heavy work.
+  const progress = async (step, frac) => { onProgress?.(step, frac); await new Promise((r) => setTimeout(r, 16)); };
   const night = photos.filter((p) => p.date && (p.date.getHours() >= 18 || p.date.getHours() < 6)).length > photos.length / 2;
   const T = night ? NIGHT : DAY;
 
@@ -196,7 +200,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit }) {
     <div class="st-joy" ${isTouch ? '' : 'hidden'}><div class="st-knob"></div></div>
     <div class="st-photo" hidden><figure><img alt=""><video controls playsinline hidden></video><figcaption><b></b><span></span></figcaption></figure><div class="st-photo-actions"><button class="st-btn gold" data-act="enter-photo">🔮 היכנסו לתמונה</button><button class="st-btn" data-act="close-photo">✕ סגור</button></div></div>
     <div class="st-avatar" hidden></div>
-    <div class="st-loading"><div class="st-spinner"></div><div>יורדים לרחוב…</div></div>`;
+`;
   const $ = (s) => root.querySelector(s);
   $('.st-place b').textContent = place || 'המקום';
 
@@ -222,7 +226,9 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit }) {
   sun.shadow.bias = -0.0005;
   street.add(sun, sun.target);
 
+  await progress('מורידים את מפת השכונה', 0.15);
   const area = await loadArea(lat, lng);
+  await progress('בונים את הבניינים', 0.5);
   $('.st-place span').textContent = area.source === 'osm' ? 'מבנים ורחובות לפי OpenStreetMap' : 'שכונה לדוגמה: מפת האזור לא נטענה';
   const R = 260;
   const ground = new THREE.Mesh(new THREE.CircleGeometry(R + 120, 64), new THREE.MeshLambertMaterial({ color: T.ground }));
@@ -318,6 +324,7 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit }) {
   if (!venue.name) venue.name = (area.pois || []).find((p) => inPoly(p.x, p.z, venue.pts))?.name || null;
 
   buildCity(street, { solids, venue, walls: T.walls, night, shadows: renderer.shadowMap.enabled });
+  await progress('סוללים מדרכות ומחנים מכוניות', 0.7);
 
   // Door on the venue wall facing the street, and the outward direction from it.
   let doorAt = closestOnPoly(focus[0], focus[1], venue.pts);
@@ -1285,7 +1292,12 @@ export async function enterStreet({ root, photos, place, lat, lng, onExit }) {
   $('.st-title span').textContent = photos[0]?.date ? dateFmt.format(photos[0].date) : '';
   intro = 0.0001;
   root.classList.add('st-intro');
-  $('.st-loading').classList.add('done');
+  // Compile the shaders before the reveal (in parallel where the browser supports it), so the
+  // first frames don't stall.
+  await progress('מכינים את התצוגה', 0.88);
+  try { await Promise.race([renderer.compileAsync(street, camera), new Promise((r) => setTimeout(r, 4000))]); } catch { /* compile on first frame */ }
+  renderer.render(street, camera);
+  await progress('', 1);
   requestAnimationFrame(step);
   return { stop, debug: { get logicMs() { return perf.logic; }, get pixelRatio() { return renderer.getPixelRatio(); }, player, camera, solids, dressing, venue, memories, standees, videoFrames, get mode() { return mode; }, markerPos, door, out } };
 }

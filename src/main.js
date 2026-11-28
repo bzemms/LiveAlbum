@@ -179,6 +179,7 @@ function highlight() {
 }
 
 // ---------- Viewer ----------
+let prefetchTimer = 0;
 function open(i, { fly = false } = {}) {
   const p = state.photos[i];
   if (!p) return;
@@ -202,6 +203,9 @@ function open(i, { fly = false } = {}) {
   $('v-count').textContent = `${i + 1} / ${state.photos.length}`;
   $('v-locate').textContent = p.lat == null ? '📍 הוסף מיקום' : '📍 שנה מיקום';
   $('v-street').hidden = p.lat == null;
+  // Fetch the map around this photo in the background, so "to the street" opens fast.
+  clearTimeout(prefetchTimer);
+  if (p.lat != null) prefetchTimer = setTimeout(() => { if (state.photos[state.current] === p) import('./street/street.js').then((m) => m.prefetchArea(p.lat, p.lng)); }, 700);
   $('viewer').hidden = false;
   highlight();
   if (fly && p.lat != null) {
@@ -226,11 +230,17 @@ async function goStreet(photo) {
   close();
   stopSpin();
   const group = state.photos.filter((p) => p.lat != null && keyOf(p) === keyOf(photo));
-  globe.pointOfView({ lat: photo.lat, lng: photo.lng, altitude: 0.02 }, 2200);
+  // Start loading the street and its map right away, while the globe zooms in.
   const modP = import('./street/street.js');
-  await sleep(1900);
+  modP.then((m) => m.prefetchArea(photo.lat, photo.lng)).catch(() => {});
+  globe.pointOfView({ lat: photo.lat, lng: photo.lng, altitude: 0.02 }, 1800);
+  $('dive').classList.remove('plain');
+  $('dive-place').textContent = photo.place || '';
+  $('dive-step').textContent = 'יורדים לרחוב…';
+  $('dive-bar').style.transform = 'scaleX(0.06)';
+  await sleep(1500);
   $('dive').hidden = false;
-  await sleep(450);
+  await sleep(350);
   const { enterStreet } = await modP;
   $('street').hidden = false;
   document.body.classList.add('in-street');
@@ -241,10 +251,18 @@ async function goStreet(photo) {
     place: photo.place,
     lat: photo.lat,
     lng: photo.lng,
+    onProgress: (step, frac) => {
+      if (step) $('dive-step').textContent = step;
+      // The map download has no progress of its own: creep slowly towards the next step.
+      const bar = $('dive-bar');
+      bar.style.transition = frac < 0.3 ? 'transform 9s cubic-bezier(.1, .6, .3, 1)' : '';
+      bar.style.transform = `scaleX(${frac < 0.3 ? 0.45 : frac})`;
+    },
     onExit: () => {
       streetSession = null;
       // Fade back out to the globe instead of cutting.
       $('dive').classList.remove('out');
+      $('dive').classList.add('plain');
       $('dive').hidden = false;
       setTimeout(() => { $('dive').classList.add('out'); setTimeout(() => { $('dive').hidden = true; $('dive').classList.remove('out'); }, 700); }, 60);
       $('street').hidden = true;
